@@ -1,5 +1,11 @@
 # Documentation and application changelog
 
+## 2026-12-29 — Master Plan V1.11 (UI/UX upgrade approved)
+- Added F33 and M02.1 (planned app v0.2.1), before M03: centralized professional light/dark theme, responsive layouts, icon navigation, reusable UI components, catalog/list/detail, accessible controls, future dashboard and retail screens without fabricated data.
+- Added T26–T30 acceptance gates, screenshots and UI regression; existing privacy/security and offline requirements unchanged.
+- M02 catalog branch code and successful CI/Windows installer build observed; full M02 feature evidence still needs review. Resume from current branch, not M00. This is a documentation-only update, not an app release.
+- V1.10 remains accessible in Git history; no old feature IDs removed.
+
 ## 2026-12-29 — Master Plan V1.10
 Consolidated first persistent development package; code and hardware tests not started.
 - V1.0 prior chat: complete retail modules.
