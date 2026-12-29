@@ -71,12 +71,12 @@ export function Dealers({ online }: { online: boolean }) {
   const list = useQuery({ queryKey: ['suppliers', search], queryFn: () => platform.request('GET', '/suppliers?' + search) as Promise<SupplierPage>, placeholderData: keepPreviousData });
   const total = list.data?.total ?? 0;
   const rows = list.data?.items ?? [];
-  return <Stack spacing={2}>
+  return <Stack spacing={2} sx={{ minWidth: 0, maxWidth: "100%" }}>
     <PageHeader title={t('dealerDetails')} actions={<Button startIcon={<Icon name="add" />} variant="contained" disabled={!online} onClick={() => setEditing('new')}>{t('addDealer')}</Button>} />
     <Section>
-      <Stack spacing={2}>
+      <Stack spacing={2} sx={{ minWidth: 0 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-          <TextField fullWidth size="small" label={t('dealerSearch')} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+          <TextField fullWidth size="small" label={t('dealerSearch')} sx={{ minWidth: 0 }} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
           <Stack direction="row" spacing={1}>
             {(['active', 'archived'] as const).map(s => <Button key={s} variant={s === status ? 'contained' : 'outlined'} onClick={() => { setStatus(s); setPage(0); }}>{t(s)}</Button>)}
           </Stack>
@@ -89,7 +89,7 @@ export function Dealers({ online }: { online: boolean }) {
               <Stack spacing={1}>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
-                    <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{d.name}</Typography>
+                    <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{d.name}</Typography>
                     {d.company && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{d.company}</Typography>}
                   </Box>
                   <StatusChip tone={d.active ? 'success' : 'neutral'} label={t(d.active ? 'active' : 'archived')} />
@@ -110,7 +110,7 @@ export function Dealers({ online }: { online: boolean }) {
         </Stack>}
       </Stack>
     </Section>
-    <Alert severity="info">{t('dealerPendingInfo')}</Alert>
+    <Alert severity="info" sx={{ minWidth: 0, overflowWrap: "anywhere", "& .MuiAlert-message": { minWidth: 0 } }}>{t('dealerPendingInfo')}</Alert>
     {editing !== null && <DealerEditor key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} online={online} onClose={() => setEditing(null)} />}
   </Stack>;
 }

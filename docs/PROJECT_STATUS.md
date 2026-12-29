@@ -8,7 +8,8 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 ## Current trial — M03/F06
 - [x] Dealer master fields, server authorization (owner/admin + purchase permission), migration 6, validation, search, archive/restore, audit and shared UI code.
 - [x] Add integration and Electron desktop/phone-width tests and screenshot artifact workflow.
-- [ ] Verify actual Actions results on trial commit and review screenshots before calling this slice accepted.
+- [ ] Verify actual Actions results on latest trial commit and review screenshots before calling this slice accepted.
+- First run 52543062267: 60/60 tests and lint passed; typecheck failed on Typography prop and dealer E2E failed on resize overflow assertion. Corrected styling and wait for responsive shell; rerun required.
 - [ ] Install and test on real Windows PC: Not Run. Native Android build, LAN device, camera, thermal printer: Not Run.
 - [ ] Remaining F06: bank/UPI/docs, product/purchase mapping, rate history; purchase/balance/payment/return milestones not implemented. Barcode dealer reveal separately requires PIN (future feature); no supplier data is added to scan response.
 
