@@ -1,10 +1,10 @@
 # Garment Store Management System
-## Master Development Specification V1.10 — Local-First Desktop & Mobile Edition
+## Master Development Specification V1.11 — Local-First Desktop & Mobile, Professional UI Edition
 
-**Baseline:** 29 December 2026 | **Status:** Approved-for-planning requirements; implementation not started.  
+**Baseline:** 29 December 2026 | **Status:** Baseline requirements plus approved UI upgrade; see PROJECT_STATUS.md for actual implementation progress.  
 **Purpose:** A complete, installable retail management system for small Indian garment stores, with no mandatory cloud expenditure and no technical setup required by the shopkeeper. This specification is the source of truth for Codex, Claude Code and human developers. English is used for technical precision; the application supports Hindi and English.
 
-> V1.10 is the **documentation version**, not a claim that software V1.10 exists. App development begins at milestone M00. Earlier roadmap versions were discussed in chat, not saved as verified files. Preserve this baseline and all future revisions.
+> V1.11 is the **documentation version**, independent of application release numbers. V1.10 is preserved in Git history. App development began at M00; continue from the latest verified milestone as recorded in PROJECT_STATUS.md. Preserve this baseline and all future revisions.
 
 ## 1. Final scope and decisions
 
@@ -111,6 +111,7 @@ IDs are permanent; features are Planned unless recorded otherwise in PROJECT_STA
 | F30 | Offline self-contained one-click EXE and Android APK, automatic DB init, launch, shortcut, offline update and migration backup | Clean Windows with no Node/Docker/internet installs and runs |
 | F31 | Future multi-branch, transfer, consolidated dashboard, iOS, optional one-time licensing / commercial distribution | Deferred; no SaaS or cloud prerequisite |
 | F32 | AI-independent maintenance, versioned documentation/release, status/test evidence | Codex/Claude handoff reads same spec and continues correct milestone |
+| F33 | Professional lightweight, branded, responsive and accessible UI design system: centralized MUI theme, light/dark/system, navigation, reusable components, modern dashboard and catalog, consistent future screens | M02.1 UI acceptance T26–T30; actual screenshots, accurate data and permission-preserving regression |
 
 ## 5. Domain rules and transaction invariants
 
@@ -263,6 +264,7 @@ Document versions independent from app versions. Milestones below define order; 
 | M00 | v0.0.1 POC | F25 F30 F29: React shell + Electron bundled NestJS/SQLite, basic secure LAN/Android test, print relay spike, backups/migrations spike | One offline installer on clean PC, persistent sample row, real Android LAN connection with router WAN off, printed sample / documented hardware blocker |
 | M01 | v0.1.0 | F01 F02 F21 F29 F32: store setup, auth/roles, independent privacy settings, database migrations, CI tests | Clean install and upgrade, roles/security tests |
 | M02 | v0.2.0 | F03 F04 F05 F11: product/variant CRUD, prices, barcode identity, photo/import starter | Variant uniqueness, editable default, safe DTOs tested |
+| M02.1 | v0.2.1 | F33: professional UI theme and shared layouts; current implemented screens restyled, future screens follow design system (§16) | T26–T30, actual screenshots, regression tests, offline Windows build; review before M03 |
 | M03 | v0.3.0 | F06 F07 F08 F09 F19 F22: dealer/PO/receipts, batch stock and journal foundation | Partial receive, invoice payable, atomic stock and tests |
 | M04 | v0.4.0 | F09 F10 F24: counts, adjustments, stock rules, persisted alerts | Stock reconciliation, trigger/resolve/reminder test |
 | M05 | v0.5.0 | F13 F14 F15 F21 F22: POS, invoice, payments basics, actual price, history, printing MVP | 4-item sale, competing last piece, retries, cost/privacy, PDF/receipt |
@@ -276,7 +278,7 @@ Document versions independent from app versions. Milestones below define order; 
 | M13 | v1.x | Advanced staff attendance/salary, loyalty, reorder analytics, wholesale/seasonal refinements, optional BT/LAN printer models; complete deferred features | Feature-specific automated + device tests |
 | M14 | v2.x+ | F31 branch transfers/reports, optional iOS, commercial offline license packaging | Explicit user approval; keep local-first and preserve data compatibility |
 
-M00 blockers (Windows packaging, LAN encrypted pairing, scanning/printing, SQLite bundled compatibility) must be surfaced before full implementation. Build in web/dev browser for speed but keep Electron package and Android adapter tested throughout; not a separate mobile frontend rewrite. Minimum complete usable store product requires M00–M12. Features tagged advanced/future not silently dropped, record explicit deferral.
+M00 blockers (Windows packaging, LAN encrypted pairing, scanning/printing, SQLite bundled compatibility) must be surfaced before full implementation. Build in web/dev browser for speed but keep Electron package and Android adapter tested throughout; not a separate mobile frontend rewrite. Minimum complete usable store product requires M00–M12, including M02.1. Owner deferred M00 Android/hardware validation; do not treat deferred tests as passed. Features tagged advanced/future not silently dropped, record explicit deferral.
 
 ## 13. Regression and acceptance matrix
 
@@ -309,6 +311,7 @@ Mark Not Run until actually executed. Unit tests for money/tax, pricing, state t
 | T23/F29 | Security abuse tests: invalid role, direct access, cross-store object, arbitrary path/file, expired pairing/PIN grant, rate limit, secrets not logged, malicious IPC |
 | T24/F30,F29 | 4/8GB machines, representative large catalog, concurrent clients; startup and invoice latency measured, disk-full/crash recovery |
 | T25/F01,F02,F23 | Hindi/English, desktop/mobile responsive, keyboard scanner, settings/permissions, print preview and valid empty/error states |
+| T26–T30/F33 | Professional UI design system and regression, screenshot, accessibility and offline build gates; detailed scenarios in §16 |
 
 ## 14. Developer operating rules and start instruction
 
@@ -316,7 +319,7 @@ Mark Not Run until actually executed. Unit tests for money/tax, pricing, state t
 - Choose one approved milestone and small task; inspect repo and local commands; create branch if appropriate; do not overwrite old releases/tags, user edits or data. No simultaneous agents editing same files; isolate authorized parallel work in branches with integration tests. No auto-publish, push, paid service, credentials, destructive DB migration or production activation without approval.
 - Update tests alongside changes, run typecheck/lint/unit/integration and relevant e2e; report exact commands/results, failures and Not Run items. No fabricated test pass. Update docs/PROJECT_STATUS.md and CHANGELOG.md every task, feature IDs and decisions; preserve old spec revisions in history. An implemented feature is not automatically tested/released.
 - For newly requested changes: write unique feature ID or amend original, append rationale, dependency, tests, milestone impact, bump document version; do not remove old behavior without explicit approval. Use identical AGENTS.md and CLAUDE.md core rules pointing to common docs.
-- First task: **M00 proof of concept only.** Create repo skeleton/shared contracts; document dependency versions and platform choice; demonstrate local server, SQLite durable sample row and desktop shell; build offline EXE and test clean Windows; pair physical Android on LAN without WAN and test secure connection; print a test receipt (actual printer if available). If Windows/physical device unavailable, produce build artifacts where feasible and mark real hardware tests pending with exact instructions. Stop at M00 exit gate for review before scaling scope.
+- Resume from the latest verified branch and PROJECT_STATUS.md. M00 was the original POC; do not restart it. Current sequence is evidence review for M02 catalog → M02.1 professional UI (§16, v0.2.1) → review → M03. Keep deferred hardware tests visibly pending; do not mark unrun tests complete.
 
 ## 15. Documentation history and release artifacts
 
@@ -333,5 +336,41 @@ Mark Not Run until actually executed. Unit tests for money/tax, pricing, state t
 | V1.8 | Dealer dropdown default collapsed, lazy loading |
 | V1.9 | Separate four-digit PIN each opening |
 | V1.10 | Tool-independent Codex + Claude Code startup specification; cumulative source of truth |
+| V1.11 | Owner-approved professional UI & UX design system, F33 and M02.1/v0.2.1 before M03; baseline preserved |
 
-Release deliverables: versioned Windows offline Setup.exe, Android APK (optional AAB later), checksum and signature information, supported device/printer list; installation/update/restore guides for nontechnical owner; CSV templates, example data, backup/restore instructions, test evidence, changelog, known issues, source and migration history. No cloud or subscription required. All listed features remain planned; no code/EXE/APK/test has been delivered by this document.
+Release deliverables: versioned Windows offline Setup.exe, Android APK (optional AAB later), checksum and signature information, supported device/printer list; installation/update/restore guides for nontechnical owner; CSV templates, example data, backup/restore instructions, test evidence, changelog, known issues, source and migration history. No cloud or subscription required. This specification does not itself prove implementation or testing; refer to actual repository status and test evidence. V1.11 adds planned UI changes only; no UI code or installer is changed by this revision.
+
+## 16. Professional UI & UX design system — F33 / M02.1 (v0.2.1)
+
+**Owner requested 29 December 2026.** Implement after confirming the M02 catalog baseline and before starting M03. This is a planned frontend upgrade, not a completed feature or a mandate to rewrite the backend. Make the existing desktop and mobile screens attractive, consistent and fast for nontechnical small garment-shop users. The current M02 is functional but uses mostly default MUI styling, plain text navigation, a minimal Home card and ordinary tables/forms.
+
+### Visual direction
+- Original professional retail ERP look: calm dark teal sidebar, spacious off-white content, white surfaces, restrained borders/shadows, clear hierarchy, rounded 10–12px cards and accessible contrast. Primary teal for actions; amber for low stock/pending, red for out-of-stock/errors, green for success/connected. Never rely on colour alone.
+- Theme tokens (light-mode starting palette): sidebar #142B35, selected sidebar #28494F, primary #137D61, page background #F3F5F9, card #FFFFFF, main text #172B35, secondary text #64748B, border #E2E8F0, warning #D97706. Create accessible, readable dark-mode equivalents; provide Light/Dark/System switch persisted locally. Choose a clean system/bundled font supporting Latin and Devanagari; keep typography, spacing, radii and icons consistent; no remote font/CDN requirement.
+- Use compact but readable desktop layouts (keyboard/mouse) and larger touch targets for mobile. Desktop collapsible icon+label sidebar, store logo/name, contextual page title, local connection status, language switch, signed-in user menu and alerts when implemented. Mobile bottom navigation Home, Stock/Catalog, POS, Reports, More with icon+label and only available/authorized routes. Keep narrow layouts clean at 360px–430px, prevent unwanted horizontal overflow; tables become compact cards or intentional scroll where needed. Test common 1366×768 and 1920×1080 desktop sizes, narrow browser/Android layout and 125% Windows scaling.
+- No decorative clutter, excessive gradients, busy motion, or heavy effects. Maintain fast startup and rendering on 4/8 GB machines; avoid huge assets; paginated/lazy data, virtualize only when measured/needed. All visual assets/icons licensed and bundled locally. Use existing React/MUI component approach, a centralized theme provider, reusable layouts, components, design tokens and consistent i18n; prefer dependency-light locally bundled icons. No cloud or paid API.
+
+### UX screen requirements
+- **Login, setup and recovery:** polished brand header, clear labels, compact centered form, sensible validation, password visibility where appropriate, keyboard submit and focus, bilingual instructions; preserve existing setup/recovery workflow and all security behavior.
+- **Dashboard:** genuine store profile and local status, compact quick actions, useful summary cards (today's sales, bills, purchases, available stock, low/out-of-stock count, dealer outstanding, pending returns), recent invoices and weekly/monthly sales chart once the appropriate modules/data exist. M02.1 must not fabricate revenue/stock/return numbers or include nonfunctional actions. For not-yet-built modules omit or clearly mark unavailable; show real available catalog counts only if safely derived from actual data. No standalone Profit tab; profit cards/charts are opt-in, permission-gated and absent by default. Charts only when data exists and accessible data labels or summary are available.
+- **Product & variant catalog (M02.1 priority):** desktop table + optional product grid toggle, real locally uploaded product thumbnail or neutral placeholder, product name/SKU, category/brand, variant count, selling price range, status; responsive filters/search by product/SKU/barcode, category, active/archive, quick Add Product, CSV Import, list management; real count/pagination. Keep current barcode scan behavior and keyboard wedge focus. Product detail: photo and identity, prices and variant chips/matrix for size and colour with edit controls, archived state and history. Add/edit forms organized into logical sections, clear field validation and saved/error/empty states. Bulk operations only where implemented; future inventory badges/qty appear when authoritative stock exists.
+- **Inventory (M03–M04):** searchable variant table, available/reserved/damaged etc. as supported; colour-coded low/critical/out statuses with text, reorder action, stock movement/history details. Use same product thumbnails, filters, empty/error states. No mock stock in live software.
+- **POS (M05/M09):** fast desktop scan/search and product/cart split panel, mobile touch-first barcode camera + cart, clear quantities, actual editable price within permissions, item/bill discounts, subtotal/tax/payment/total, visible confirm/print/reprint states. Never invent payments; handle scanner focus and network/printer failures. Use minimal clicks and keyboard shortcuts that do not interfere with scanning. User can easily distinguish suggested price from actual rate.
+- **Dealers / payments / returns (M03/M07):** organized summary and timeline, status tags for pending/overdue/paid, due dates, purchase history, invoice links, outstanding and return settlement tracking. Barcode scan dealer details remain admin-only, default collapsed and PIN-protected on each opening/new item, lazy authorized fetch, relock on navigation/background; employee cannot see header or receive sensitive payload. No UI restyle overrides backend security.
+- **Labels / printing (M06):** branded true barcode preview, label dimensions/template options, MRP and discounted price, bulk quantities, printer/preview/reprint controls. Existing historical invoice, barcode and draft data unaffected by design change.
+- **Reports & settings / backup (M08/M10):** consistent date filters, charts/tables when real results exist, PDF/CSV actions permissions respected, categorized settings (store, theme/language, users/permissions, privacy, devices/printers, backup), status of backup and import; live vs read-only snapshot states prominently distinguished. Profit remains optional/off by default and confidential exports remain permission-checked.
+
+### Implementation constraints and release plan
+1. Inspect actual files `apps/frontend/src/main.tsx`, `features/Products.tsx`, `ProductEditor.tsx`, `SignIn.tsx`, `StoreForm.tsx`, `Settings.tsx`, `i18n.ts` and existing E2E tests; avoid broad unrelated rewrites.
+2. Build central theme/tokens, local preference storage, common app shell, reusable page header, KPI/card, status chip, list/table/filter/empty/skeleton/loading/error, form/dialog and accessible button components; derive navigation from current role and current feature availability. Keep business APIs, data/migrations, auth, session and access rules intact. Do not add a second frontend, change local-first contract or bundle remote imagery.
+3. Apply foundation now to implemented routes: Home, Catalog/list/import/editor/variants, login/setup/recovery, Settings/Backups, LAN pairing and existing POC test/scan routes. Keep development-only POC/test functions clearly labelled or appropriately gated; do not misrepresent unfinished modules. Future features use this same theme/shell; implement remaining UI screens as their planned milestones arrive.
+4. Keep stable existing translated labels, automation test IDs and input behavior where possible; update tests deliberately if semantics change. Confirm focus, keyboard navigation, tab order, translated labels, visible focus, contrast, errors, disabled states and DPI scaling; avoid destructive actions or permission regressions. Dark-mode and responsive UI should be part of regression suite.
+5. Before claiming done, run `npm run verify`, existing desktop/access/catalog E2E scripts as applicable and create actual screenshots of Home, product listing/detail, login and at least one mobile-width view (light/dark); screenshots are synthetic data only. Build Windows installer v0.2.1 after testing; record actual CI result and artifact, and mark physical Android/clean PC/printer tests Not Run until performed. Do not claim Android hardware verification from a responsive screenshot. Record before/after metrics on available hardware and do not degrade existing scan/POS performance.
+6. Stop at M02.1 review gate before M03; user chooses/approves visual refinements and next milestone. Update status, registry, changelog, tag/artifact history. Use the latest repository state as the starting point, not M00. Later UI work stays consistent with F33.
+
+### UI acceptance checklist (T26–T30)
+- T26: centralized theme, light/dark/system persistence, branded desktop and responsive mobile shell; no overflow at target widths/scale; English/Hindi and contrast verified with screenshot evidence.
+- T27: login, setup, catalog, editor, settings/backup, pairing and test routes function as before; keyboard scan/search and variant edit, CSV import, archive and role visibility match existing behavior. UI refactor does not change actual prices or data.
+- T28: dashboard never displays fake business figures; no unauthorized profit/cost/dealer fields or additional Profit navigation; future actions not misleading; local connection/offline states truthful; dealer dropdown/PIN requirements preserved for subsequent M06 implementation.
+- T29: table/grid responsive product presentation, actual photo or placeholder, filters and pagination, variant matrix, status badges, loading/error/empty feedback, clear controls; no unnecessary full-table/render performance regression.
+- T30: regression commands, real desktop screenshots and packaged Windows build results recorded; any untested hardware clearly documented. Verify offline launch with no remote assets, no extra cloud dependencies, and test signed/unsigned installer limitations as applicable.
