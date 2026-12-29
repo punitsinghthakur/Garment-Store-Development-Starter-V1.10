@@ -1,10 +1,17 @@
 # Project status
 
 Date: 2026-12-29
-Current milestone: **M01 built and tested on the developer PC; waiting for owner review before M02**. M00 desktop is done; its Android, clean-PC and paper-print gates are still open.
+Current milestone: **M02 catalog code pushed (v0.2.0); review baseline evidence, then M02.1 professional UI/UX (planned v0.2.1), before M03.** M00 desktop is done; its Android, clean-PC and paper-print gates remain open.
 Owner decision 2026-12-29: do Android later and start M01 before the M00 gate is complete.
-Application release: v0.1.0 installer (local, unsigned, unpublished)
-Evidence and limits: see the handoff log below.
+Application state: v0.2.0 package version on m02-catalog; successful CI and Windows installer workflow observed for commit 514e1a98485c578440017bec875cbe8069e7dcca. Do not infer physical hardware acceptance or full M02 completion from build success. M01 local installer was unsigned/unpublished; confirm latest release/artifact evidence before distribution.
+Evidence and limits: see the handoff log below and actual CI evidence. Prior M02 documentation was stale; confirm specific M02 tests and update feature evidence before marking F03/F04/F05/F11 complete.
+
+## Next action — M02.1 (F33) after M02 baseline review
+- [ ] Review actual M02 catalog code/tests and record exact results.
+- [ ] Implement central theme, Light/Dark/System, shared responsive shell and reusable UI components for existing screens.
+- [ ] Improve catalog list/detail/editor and login/settings/pairing; no invented stock/sales figures or unavailable actions; preserve access and privacy.
+- [ ] Apply shared design to later screens during their milestones. Test T26–T30 and save actual desktop/mobile-width screenshots, verify/build & report hardware Not Run where appropriate.
+- [ ] Review v0.2.1 UI with owner before M03. See MASTER_ROADMAP.md §16 for full spec.
 
 ## M00 POC checklist
 - [x] Toolchain pinned, ADR 0001 recorded.
@@ -66,3 +73,6 @@ Not Run: CI workflow (runs only after a push), clean PC, 4 GB PC, Android (Java 
 Artifacts: `artifacts/v0.1.0/` (git-ignored), SHA-256 1164d111c92aea7510502a0ca853f926d65b31e8cc0181bfcf49e2165e173e29
 Remaining blockers: backups are not encrypted (M10), so no real shop data yet
 Next smallest task: owner review of M01, then M02 products and variants (F03 F04 F05 F11)
+
+### 2026-12-29 — Roadmap V1.11 / UI planning (Codex)
+Branch: m02-catalog; Feature F33 and milestone M02.1 (v0.2.1 planned). Owner requested a more attractive professional lightweight desktop/mobile UI. Added design tokens, theme, reusable screens, acceptance gates and resume instructions. Latest pre-change commit 514e1a98485c578440017bec875cbe8069e7dcca: CI and Windows installer workflows both completed successfully on GitHub (observed, not rerun). Documentation-only update; no UI implementation, source change, new tests or device tests performed. Next: review M02 evidence and implement M02.1 before M03; preserve all existing functionality and deferred hardware gates.
