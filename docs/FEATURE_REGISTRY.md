@@ -1,6 +1,6 @@
 # Feature registry — Master Plan V1.10
 
-Source of requirements: MASTER_ROADMAP.md §4. All statuses reflect documentation only. Update status and evidence after implementation. Permanent IDs; do not renumber.
+Source of requirements: MASTER_ROADMAP.md §4. Update status and evidence after implementation. Permanent IDs; do not renumber.
 
 | ID | Module / scope | Acceptance | Status | Evidence |
 |---|---|---|---|---|
@@ -28,11 +28,11 @@ Source of requirements: MASTER_ROADMAP.md §4. All statuses reflect documentatio
 | F22 | GST/non-GST policy, HSN, tax rate effective dates, inclusive/exclusive, tax components, notes, eligible ITC review | Configured tax cases reconcile to invoices; accountant verifies actual compliance | Planned | Not Run |
 | F23 | Reports/analytics: sales, purchase, stock by variant, valuation, best/slow sellers, outstanding, return/quality, expenses/cash, GST, employee/audit, optional profit | Filters, permissions, totals and authorized PDF/CSV/Excel-compatible exports match data | Planned | Not Run |
 | F24 | Local notification center: stock, payments, dealer claim/refund/replacement, customer due, daily sales, optional profit | Daily reminder until resolved; deduplicated, local time settings, no cloud push dependence | Planned | Not Run |
-| F25 | LAN access and Android live operations, QR pairing, discovery/manual fallback, real-time dashboard update | Works with router internet unplugged; after disconnect cannot write | Planned | Not Run |
-| F26 | Full backup/restore, CSV all-records bundle/individual import-export, encrypted mobile snapshot viewer, auto/manual retention and external drive | Restore on clean PC; import valid archive and view read-only without desktop/network | Planned | Not Run |
+| F25 | LAN access and Android live operations, QR pairing, discovery/manual fallback, real-time dashboard update | Works with router internet unplugged; after disconnect cannot write | In Progress | M00: LAN server, pairing, pinning, mDNS tested with simulated client. Android not compiled |
+| F26 | Full backup/restore, CSV all-records bundle/individual import-export, encrypted mobile snapshot viewer, auto/manual retention and external drive | Restore on clean PC; import valid archive and view read-only without desktop/network | In Progress | M00: local unencrypted backup/restore tested |
 | F27 | Admin-only barcode trace: dealer contact/GST/address, invoice/batch, original rate and quantities, payments/outstanding/returns; contact, profile, reorder and return actions | Variant shows matching batches, piece shows exact receipt; hide from employees | Planned | Not Run |
 | F28 | Admin-only dealer dropdown collapsed, lazy fetch and separate 4-digit PIN each opening/new scan | Wrong PIN fails; close/rescan relocks; unauthenticated direct endpoint fails | Planned | Not Run |
-| F29 | Security: local login, permission matrix, encryption, device lifecycle, audit, no public ports/telemetry | Access revocation works; nonadmin cannot obtain protected data via APIs or exports | Planned | Not Run |
-| F30 | Offline self-contained one-click EXE and Android APK, automatic DB init, launch, shortcut, offline update and migration backup | Clean Windows with no Node/Docker/internet installs and runs | Planned | Not Run |
+| F29 | Security: local login, permission matrix, encryption, device lifecycle, audit, no public ports/telemetry | Access revocation works; nonadmin cannot obtain protected data via APIs or exports | In Progress | M00: device tokens, revocation, pinned HTTPS tested |
+| F30 | Offline self-contained one-click EXE and Android APK, automatic DB init, launch, shortcut, offline update and migration backup | Clean Windows with no Node/Docker/internet installs and runs | In Progress | M00: installer, upgrade, uninstall tested on developer PC. Clean PC and APK Not Run |
 | F31 | Future multi-branch, transfer, consolidated dashboard, iOS, optional one-time licensing / commercial distribution | Deferred; no SaaS or cloud prerequisite | Planned | Not Run |
-| F32 | AI-independent maintenance, versioned documentation/release, status/test evidence | Codex/Claude handoff reads same spec and continues correct milestone | Planned | Not Run |
+| F32 | AI-independent maintenance, versioned documentation/release, status/test evidence | Codex/Claude handoff reads same spec and continues correct milestone | In Progress | M00: ADR 0001, status and test evidence |

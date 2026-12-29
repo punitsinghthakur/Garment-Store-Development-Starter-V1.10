@@ -1,0 +1,70 @@
+import { createContext, useContext } from 'react';
+
+const text = {
+  title: ['Garment Store — technical POC', 'गारमेंट स्टोर — तकनीकी POC'],
+  live: ['Live', 'लाइव'],
+  starting: ['Starting…', 'शुरू हो रहा है…'],
+  offline: ['Disconnected — saving is paused', 'कनेक्शन नहीं है — सेव करना रुका है'],
+  samples: ['Sample records', 'नमूना रिकॉर्ड'],
+  name: ['Name', 'नाम'],
+  quantity: ['Quantity', 'मात्रा'],
+  save: ['Save', 'सेव करें'],
+  empty: ['Nothing here yet', 'अभी कुछ नहीं है'],
+  print: ['Print', 'प्रिंट'],
+  printer: ['Printer', 'प्रिंटर'],
+  jobs: ['Print jobs', 'प्रिंट जॉब'],
+  retry: ['Try again', 'फिर से करें'],
+  mayBePrinted: [
+    'This may already be on paper. Print another copy?',
+    'हो सकता है यह पहले ही छप चुका हो। एक और कॉपी छापें?',
+  ],
+  accepted: ['sent to printer', 'प्रिंटर को भेजा गया'],
+  queued: ['waiting', 'इंतज़ार में'],
+  printing: ['printing', 'छप रहा है'],
+  failed: ['failed', 'नहीं छपा'],
+  unknown: ['uncertain', 'पक्का नहीं'],
+  lan: ['Phone connection (LAN)', 'फ़ोन कनेक्शन (LAN)'],
+  lanOn: ['Allow phones on this network', 'इस नेटवर्क के फ़ोन को अनुमति दें'],
+  connect: ['Connect device', 'डिवाइस जोड़ें'],
+  code: ['Pairing code (5 minutes, one use)', 'पेयरिंग कोड (5 मिनट, एक बार)'],
+  address: ['Address', 'पता'],
+  security: ['Security number', 'सुरक्षा नंबर'],
+  wants: ['wants to connect', 'जुड़ना चाहता है'],
+  approve: ['Approve', 'मंज़ूर'],
+  reject: ['Reject', 'अस्वीकार'],
+  revoke: ['Remove access', 'एक्सेस हटाएँ'],
+  revoked: ['access removed', 'एक्सेस हटाया गया'],
+  backups: ['Backups', 'बैकअप'],
+  backupNow: ['Back up now', 'अभी बैकअप लें'],
+  restore: ['Restore', 'रिस्टोर'],
+  restoreAsk: [
+    'Replace current data with this backup? Current data is backed up first, and phones must pair again.',
+    'मौजूदा डेटा की जगह यह बैकअप लाएँ? पहले मौजूदा डेटा का बैकअप बनेगा और फ़ोन दोबारा जोड़ने होंगे।',
+  ],
+  cancel: ['Cancel', 'रद्द करें'],
+  yes: ['Yes', 'हाँ'],
+  scan: ['Scan barcode', 'बारकोड स्कैन करें'],
+  scanHint: ['Scanner or typed code', 'स्कैनर या टाइप किया कोड'],
+  find: ['Find', 'खोजें'],
+  camera: ['Camera', 'कैमरा'],
+  stop: ['Stop', 'रोकें'],
+  pairTitle: ['Connect to the shop PC', 'दुकान के PC से जोड़ें'],
+  scanQr: ['Scan QR on the PC', 'PC पर दिख रहा QR स्कैन करें'],
+  manual: ['Or enter the address by hand', 'या पता हाथ से भरें'],
+  check: ['Check', 'जाँचें'],
+  compare: [
+    'Does this match the security number on the PC exactly?',
+    'क्या यह PC पर दिख रहे सुरक्षा नंबर से पूरी तरह मेल खाता है?',
+  ],
+  waiting: ['Waiting for approval on the PC…', 'PC पर मंज़ूरी का इंतज़ार…'],
+  rejected: ['The PC rejected the request', 'PC ने अनुरोध अस्वीकार कर दिया'],
+  badQr: ['This is not a pairing QR', 'यह पेयरिंग QR नहीं है'],
+  forget: ['Disconnect this phone', 'यह फ़ोन अलग करें'],
+  data: ['Data folder', 'डेटा फ़ोल्डर'],
+} satisfies Record<string, [string, string]>;
+
+export type Lang = 'en' | 'hi';
+export type TextKey = keyof typeof text;
+export const translate = (lang: Lang) => (key: TextKey) => text[key][lang === 'en' ? 0 : 1];
+export const LangContext = createContext<Lang>('hi');
+export const useT = () => translate(useContext(LangContext));

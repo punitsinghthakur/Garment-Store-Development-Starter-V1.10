@@ -1,0 +1,17 @@
+{
+  "name": "@garment/desktop",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "bwip-js": "4.11.4",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "13.2.0"
+  },
+  "description": "Garment Store local POC",
+  "author": "Garment Store",
+  "main": "dist/main.mjs"
+}

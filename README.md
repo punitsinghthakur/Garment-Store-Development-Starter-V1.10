@@ -1,6 +1,6 @@
 # Garment Store Management — Development Starter V1.10
 
-This is a **documentation-only** starter package, not application source or an installer.
+The specification plus the **M00 technical proof of concept (v0.0.1)**. The POC proves packaging, storage, LAN and printing; it has no shop features yet and must be used with dummy data only.
 
 ## Start here
 1. Extract into a new project directory (or copy into the root of your intended empty Git repository; do not overwrite existing docs blindly).
@@ -17,4 +17,28 @@ This is a **documentation-only** starter package, not application source or an i
 - `docs/CHANGELOG.md`: roadmap history and future revision log.
 - `START_PROMPT.md`: copy-paste first task.
 
-No repository has been created or pushed. No app code or executable exists yet. Preserve this versioned baseline and revise documents when new requirements are authorized.
+- `docs/adr/`: technical decisions and their reasons.
+- `tests/hardware/M00_MANUAL_TESTS.md`: tests that need a real PC, phone or printer.
+
+Preserve this versioned baseline and revise documents when new requirements are authorized.
+
+## Source layout
+- `apps/backend`: NestJS API, SQLite storage, migrations, backup, LAN server
+- `apps/desktop`: Electron shell, printing, installer configuration
+- `apps/frontend`: React UI for desktop and Android; `android/` is the Capacitor project
+- `packages/contracts`: types and validation shared by all of them
+
+## Developer commands
+Needs Node 24.11 or newer (developers only; shopkeepers need nothing). A portable copy may be kept in `.tools/node24`.
+
+| Command | Does |
+|---|---|
+| `npm ci` then `npm run setup` | Installs packages, then the Electron binary |
+| `npm start` | Builds and opens the app |
+| `npm run verify` | Typecheck, lint and tests, side by side |
+| `npm run e2e` | Drives the real desktop app; add `-- --lan` for pairing with a simulated phone |
+| `npm run package` | Makes the installer in `artifacts/v<version>/` |
+| `npm run package -- --upgrade-test` then `npm run e2e:installer` | Tests install, upgrade and uninstall |
+| `npm run android:sync` | Copies the UI into the Android project |
+
+All generated files, tools and caches stay inside this folder in git-ignored directories.

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.tools/
+artifacts/
+test-results/
+*.log
+*.db
+*.db-wal
+*.db-shm
+.env*
+apps/frontend/android/.gradle/
+apps/frontend/android/build/
+apps/frontend/android/app/build/
+apps/frontend/android/local.properties

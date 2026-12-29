@@ -1,0 +1,7 @@
+{
+  "appId": "local.garmentstore.poc",
+  "appName": "Garment Store POC",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false },
+  "plugins": { "CapacitorHttp": { "enabled": false } }
+}
