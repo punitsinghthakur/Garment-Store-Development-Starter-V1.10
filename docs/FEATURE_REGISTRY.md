@@ -1,4 +1,4 @@
-# Feature registry — Master Plan V1.10
+# Feature registry — Master Plan V1.11
 
 Source of requirements: MASTER_ROADMAP.md §4. Update status and evidence after implementation. Permanent IDs; do not renumber.
 
@@ -36,3 +36,4 @@ Source of requirements: MASTER_ROADMAP.md §4. Update status and evidence after 
 | F30 | Offline self-contained one-click EXE and Android APK, automatic DB init, launch, shortcut, offline update and migration backup | Clean Windows with no Node/Docker/internet installs and runs | In Progress | v0.2.0: upgrade from v0.1.0 with migration tested on developer PC. Clean PC and APK Not Run |
 | F31 | Future multi-branch, transfer, consolidated dashboard, iOS, optional one-time licensing / commercial distribution | Deferred; no SaaS or cloud prerequisite | Planned | Not Run |
 | F32 | AI-independent maintenance, versioned documentation/release, status/test evidence | Codex/Claude handoff reads same spec and continues correct milestone | In Progress | ADR 0001–0003, CI and installer workflow pass on GitHub, status and test evidence |
+| F33 | Professional lightweight, branded, responsive and accessible UI design system: centralized MUI theme, light/dark/system, navigation, reusable components, modern dashboard and catalog, consistent future screens | M02.1 UI acceptance T26–T30; actual screenshots, accurate data and permission-preserving regression | Planned | Owner approved UI plan 2026-12-29; no implementation or UI testing yet. MASTER_ROADMAP.md §16 |
