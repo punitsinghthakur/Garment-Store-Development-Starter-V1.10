@@ -1,0 +1,2 @@
+# Claude Code project instructions
+Read and follow AGENTS.md in full. It is the shared instruction source for Codex and Claude Code. Read docs/PROJECT_STATUS.md and the relevant sections of docs/MASTER_ROADMAP.md before any implementation. Keep documentation and project status current. Do not independently reinterpret or remove business requirements. Start at M00 POC and stop at its acceptance gate for review.
