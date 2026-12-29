@@ -35,6 +35,10 @@ import type { TLSSocket } from 'node:tls';
 import type { z } from 'zod';
 import {
   DEFAULT_LAN_PORT,
+  isAdministrator,
+  supplierQuerySchema,
+  createSupplierSchema,
+  updateSupplierSchema,
   addBarcodeSchema,
   addVariantsSchema,
   createProductSchema,
@@ -71,6 +75,7 @@ import {
 } from '@garment/contracts';
 import { AccountService } from './accounts';
 import { CatalogService, type Viewer } from './catalog';
+import { SupplierService } from './suppliers';
 import { LanServer, loadIdentity } from './lan';
 import { PairingService, PrintService, SampleService } from './services';
 import { Store } from './store';
@@ -157,10 +162,36 @@ class ApiController {
     @Inject(LanServer) private readonly lan: LanServer,
     @Inject(AccountService) private readonly accounts: AccountService,
     @Inject(CatalogService) private readonly catalog: CatalogService,
+    @Inject(SupplierService) private readonly suppliers: SupplierService,
   ) {}
   private viewer(req: Req): Viewer {
     const granted = this.accounts.permissionsOf(req.user.role);
     return { actor: req.actor, can: (p) => granted.includes(p) };
+  }
+
+  // Full dealer master is administrative-only; later purchase screens may use a distinct minimal DTO.
+  private dealerAdmin(req: Req) {
+    if (!isAdministrator(req.user.role)) throw new ForbiddenException('You do not have permission for this');
+  }
+  @Allow('device') @Needs('purchases.manage') @Get('suppliers')
+  supplierList(@Query(new Zod(supplierQuerySchema)) q: z.infer<typeof supplierQuerySchema>, @Req() req: Req) {
+    this.dealerAdmin(req);
+    return this.suppliers.search(q, req.user.id);
+  }
+  @Allow('device') @Needs('purchases.manage') @Get('suppliers/:id')
+  supplier(@Param('id') id: string, @Req() req: Req) {
+    this.dealerAdmin(req);
+    return this.suppliers.get(id, req.user.id);
+  }
+  @Allow('device') @Needs('purchases.manage') @Post('suppliers')
+  createSupplier(@Body(new Zod(createSupplierSchema)) input: z.infer<typeof createSupplierSchema>, @Req() req: Req) {
+    this.dealerAdmin(req);
+    return this.suppliers.create(input, req.user.id, req.actor);
+  }
+  @Allow('device') @Needs('purchases.manage') @Put('suppliers/:id')
+  updateSupplier(@Param('id') id: string, @Body(new Zod(updateSupplierSchema)) input: z.infer<typeof updateSupplierSchema>, @Req() req: Req) {
+    this.dealerAdmin(req);
+    return this.suppliers.update(id, input, req.user.id, req.actor);
   }
 
   @Allow('device') @Needs(...READ_CATALOG) @Get('terms')
@@ -513,6 +544,7 @@ export async function startBackend(options: BackendOptions) {
         [PairingService, pairing],
         [AccountService, accounts],
         [CatalogService, new CatalogService(store)],
+        [SupplierService, new SupplierService(store)],
         [LanServer, lan],
         [DESKTOP_TOKEN, options.desktopToken],
       ]),

@@ -209,4 +209,32 @@ BEGIN SELECT RAISE(ABORT, 'price history is append-only'); END;`,
     sql: `UPDATE OR IGNORE catalog_terms SET name_key = lower(name)
 WHERE name_key <> lower(name) AND name NOT GLOB '*[À-ԯ]*';`,
   },
+  {
+    version: 6,
+    name: 'supplier-master',
+    sql: `
+CREATE TABLE suppliers (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES stores(id),
+  request_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  company TEXT NOT NULL,
+  contact_person TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  whatsapp TEXT NOT NULL,
+  email TEXT NOT NULL,
+  address TEXT NOT NULL,
+  gst_registered INTEGER NOT NULL CHECK (gst_registered IN (0, 1)),
+  gstin TEXT NOT NULL,
+  pan TEXT NOT NULL,
+  payment_terms_days INTEGER NOT NULL CHECK (payment_terms_days BETWEEN 0 AND 365),
+  credit_limit_paise INTEGER CHECK (credit_limit_paise >= 0),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (store_id, request_id)
+) STRICT;
+CREATE INDEX suppliers_list ON suppliers(store_id, active, name COLLATE NOCASE, id);`,
+  },
 ];

@@ -159,3 +159,30 @@ export function financialYear(date: { year: number; month: number }, startMonth:
   const first = date.month >= startMonth ? date.year : date.year - 1;
   return startMonth === 1 ? String(first) : `${first}-${String((first + 1) % 100).padStart(2, '0')}`;
 }
+
+/** Dealer master (F06). Financial balances are not part of this editable profile. */
+export const supplierProfileSchema = z.object({
+  name: text(100).min(1),
+  company: text(120),
+  contactPerson: text(80),
+  phone: text(20).regex(/^[0-9+ -]*$/),
+  whatsapp: text(20).regex(/^[0-9+ -]*$/),
+  email: z.union([z.literal(''), z.email().max(120)]),
+  address: text(350),
+  gstRegistered: z.boolean(),
+  gstin: text(15).toUpperCase(),
+  pan: text(10).toUpperCase().regex(/^([A-Z]{5}[0-9]{4}[A-Z])?$/),
+  paymentTermsDays: z.number().int().min(0).max(365),
+  creditLimitPaise: z.number().int().min(0).max(1_000_000_000_000).nullable(),
+}).refine((s) => s.gstRegistered ? isGstin(s.gstin) : s.gstin === '', { path: ['gstin'], message: 'Enter a valid GSTIN, or turn GST registration off' });
+export type SupplierProfile = z.infer<typeof supplierProfileSchema>;
+export interface Supplier extends SupplierProfile { id: string; active: boolean; version: number }
+export interface SupplierPage { items: Supplier[]; total: number }
+export const createSupplierSchema = z.object({ requestId: z.string().min(8).max(64), profile: supplierProfileSchema });
+export const updateSupplierSchema = z.object({ version: z.number().int().min(1), profile: supplierProfileSchema, active: z.boolean() });
+export const supplierQuerySchema = z.object({
+  q: text(120).default(''),
+  status: z.enum(['active', 'archived']).default('active'),
+  page: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+export const SUPPLIER_PAGE_SIZE = 50;

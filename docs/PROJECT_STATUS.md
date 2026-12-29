@@ -1,17 +1,16 @@
 # Project status
 
 Date: 2026-12-29
-Current milestone: **M02 catalog code pushed (v0.2.0); review baseline evidence, then M02.1 professional UI/UX (planned v0.2.1), before M03.** M00 desktop is done; its Android, clean-PC and paper-print gates remain open.
-Owner decision 2026-12-29: do Android later and start M01 before the M00 gate is complete.
-Application state: v0.2.0 package version on m02-catalog; successful CI and Windows installer workflow observed for commit 514e1a98485c578440017bec875cbe8069e7dcca. Do not infer physical hardware acceptance or full M02 completion from build success. M01 local installer was unsigned/unpublished; confirm latest release/artifact evidence before distribution.
-Evidence and limits: see the handoff log below and actual CI evidence. Prior M02 documentation was stale; confirm specific M02 tests and update feature evidence before marking F03/F04/F05/F11 complete.
+Current milestone: **M03 mobile workflow trial (v0.3.0-alpha.1)**, from M02.1 UI branch. F06 dealer foundation only; purchases and ledger remain pending.
+Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
+Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
-## Next action — M02.1 (F33) after M02 baseline review
-- [ ] Review actual M02 catalog code/tests and record exact results.
-- [ ] Implement central theme, Light/Dark/System, shared responsive shell and reusable UI components for existing screens.
-- [ ] Improve catalog list/detail/editor and login/settings/pairing; no invented stock/sales figures or unavailable actions; preserve access and privacy.
-- [ ] Apply shared design to later screens during their milestones. Test T26–T30 and save actual desktop/mobile-width screenshots, verify/build & report hardware Not Run where appropriate.
-- [ ] Review v0.2.1 UI with owner before M03. See MASTER_ROADMAP.md §16 for full spec.
+## Current trial — M03/F06
+- [x] Dealer master fields, server authorization (owner/admin + purchase permission), migration 6, validation, search, archive/restore, audit and shared UI code.
+- [x] Add integration and Electron desktop/phone-width tests and screenshot artifact workflow.
+- [ ] Verify actual Actions results on trial commit and review screenshots before calling this slice accepted.
+- [ ] Install and test on real Windows PC: Not Run. Native Android build, LAN device, camera, thermal printer: Not Run.
+- [ ] Remaining F06: bank/UPI/docs, product/purchase mapping, rate history; purchase/balance/payment/return milestones not implemented. Barcode dealer reveal separately requires PIN (future feature); no supplier data is added to scan response.
 
 ## M00 POC checklist
 - [x] Toolchain pinned, ADR 0001 recorded.
