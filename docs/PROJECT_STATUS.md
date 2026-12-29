@@ -78,7 +78,7 @@ Test commands and actual results:
 - `npm run e2e:installer`: all pass; real v0.1.0 upgraded to v0.2.0 with its data and sign-in kept, then uninstalled
 - Measured on i3-7020U, 8 GB: installed app first screen 6.1 s, scan of a sample median 10 ms, working set about 517 MB. With 5,000 variants (development build): CSV check 2.5 s, import 2.0 s, product search median 19 ms, barcode median 8 ms
 
-GitHub CI: failed on the M01 and M02 pushes at `npm ci`, before any test, because 26 optional packages were missing from the lock file. Lock file completed; `npm ci --dry-run` passes. Not yet run on GitHub after the fix.
+GitHub CI: failed on the M01 and M02 pushes at `npm ci`, before any test, because 26 optional packages were missing from the lock file. Lock file completed. On commit 514e1a9 all four CI jobs pass (run 52509800089) and the installer workflow builds the EXE in 3 min (run 52509800191). The EXE built by GitHub has not been installed and tested.
 Not Run: a separate test that the price window resets when someone else changes the price; clean PC, 4 GB PC, Android, paper printer, USB scanner, camera
 Artifacts: `artifacts/v0.2.0/` (git-ignored), SHA-256 b6699efa66488e78aaa1c8f9d0ae04c08c6c2e868585cd3b5bcda1f0703c0af7
 Remaining blockers: backups are not encrypted (M10), so no real shop data yet. The GitHub repository became public on 2026-12-29.
