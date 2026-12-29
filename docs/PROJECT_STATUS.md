@@ -1,11 +1,18 @@
 # Project status
 
 Date: 2026-12-29
-Current milestone: **M03 mobile workflow trial (v0.3.0-alpha.1)**, from M02.1 UI branch. F06 dealer foundation only; purchases and ledger remain pending.
+Current milestone: **M03 second mobile trial (v0.3.0-alpha.2)**, from verified alpha.1. Direct supplier receipt, batch and inventory balance, balanced payable journal foundation (F08/F09/F19 partial); no release or completed M03 claim.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
-## Current trial — M03/F06
+## Current trial — M03/F08/F09/F19 (alpha.2)
+- [x] Direct receipt code: existing active supplier and variant, accepted whole-piece quantity, final unit invoice cost, original invoice number/date, immutable purchase snapshots, batch provenance, atomic stock/balance/movement and balanced gross inventory/payable posting; search and permission-safe stock view.
+- [x] Retry with same request returns existing receipt; changed payload or duplicate normalized invoice per supplier is rejected. Conservative duplicate invoice restriction includes subsequent years until authorized review is implemented.
+- [x] UI: Stock navigation, Inventory and admin-only Purchase tabs, searchable inputs, receipt history/detail, responsive layout. No profit tab or dealer/cost in stock payload.
+- [ ] CI, screenshots and Windows installer: pending verification for this code commit. Native device and real external printer/manual PC checks remain Not Run.
+- Scope limit: direct fully accepted invoice only. Enter final actual amount per piece; all amount posted to inventory and supplier payable (no ITC assessment, GST split, freight, discount, bonus, attachment, payments or PO). No production compliance claim. F07, remaining F08/F09/F19/F22, adjustment/returns, daily alerts, full journal and weighted-average sale costing are future work. Do not use for real store accounting before completion and review.
+
+## Previous trial — M03/F06 (alpha.1)
 - [x] Dealer master fields, server authorization (owner/admin + purchase permission), migration 6, validation, search, archive/restore, audit and shared UI code.
 - [x] Add integration and Electron desktop/phone-width tests and screenshot artifact workflow.
 - [x] Trial code commit 097def5e48cb3646cb5d3f42788e5c5dbc9a3562: CI run [52543474521](https://github.com/punitsinghthakur/Garment-Store-Development-Starter-V1.10/actions/runs/52543474521) success; 6/6 jobs (verify, desktop, access, catalog, UI, dealers). 60/60 tests, typecheck and lint passed. Dealer E2E created, searched and edited actual records in Electron, verified 390px no-overflow. Four actual screenshots inspected and retained in `docs/screenshots/v0.3.0-alpha.1/`. UI artifact 18154751228.

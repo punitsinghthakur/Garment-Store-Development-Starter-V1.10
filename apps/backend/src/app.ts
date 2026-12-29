@@ -37,6 +37,8 @@ import {
   DEFAULT_LAN_PORT,
   isAdministrator,
   supplierQuerySchema,
+  confirmPurchaseSchema,
+  stockQuerySchema,
   createSupplierSchema,
   updateSupplierSchema,
   addBarcodeSchema,
@@ -76,6 +78,7 @@ import {
 import { AccountService } from './accounts';
 import { CatalogService, type Viewer } from './catalog';
 import { SupplierService } from './suppliers';
+import { PurchaseService } from './purchases';
 import { LanServer, loadIdentity } from './lan';
 import { PairingService, PrintService, SampleService } from './services';
 import { Store } from './store';
@@ -163,6 +166,7 @@ class ApiController {
     @Inject(AccountService) private readonly accounts: AccountService,
     @Inject(CatalogService) private readonly catalog: CatalogService,
     @Inject(SupplierService) private readonly suppliers: SupplierService,
+    @Inject(PurchaseService) private readonly purchases: PurchaseService,
   ) {}
   private viewer(req: Req): Viewer {
     const granted = this.accounts.permissionsOf(req.user.role);
@@ -192,6 +196,30 @@ class ApiController {
   updateSupplier(@Param('id') id: string, @Body(new Zod(updateSupplierSchema)) input: z.infer<typeof updateSupplierSchema>, @Req() req: Req) {
     this.dealerAdmin(req);
     return this.suppliers.update(id, input, req.user.id, req.actor);
+  }
+
+  @Allow('device') @Needs('stock.view','stock.manage') @Get('inventory')
+  inventory(@Query(new Zod(stockQuerySchema)) q: z.infer<typeof stockQuerySchema>, @Req() req: Req) {
+    return this.purchases.stock(q, req.user.id);
+  }
+  private purchaseAdmin(req: Req) {
+    this.dealerAdmin(req);
+    if (!this.viewer(req).can('cost.view')) throw new ForbiddenException('Purchase cost access is required');
+  }
+  @Allow('device') @Needs('purchases.manage') @Get('purchases')
+  purchaseList(@Query(new Zod(stockQuerySchema)) q: z.infer<typeof stockQuerySchema>, @Req() req: Req) {
+    this.purchaseAdmin(req);
+    return this.purchases.list(q,req.user.id);
+  }
+  @Allow('device') @Needs('purchases.manage') @Get('purchases/:id')
+  purchase(@Param('id') id: string, @Req() req: Req) {
+    this.purchaseAdmin(req);
+    return this.purchases.get(id,req.user.id);
+  }
+  @Allow('device') @Needs('purchases.manage') @Post('purchases')
+  confirmPurchase(@Body(new Zod(confirmPurchaseSchema)) b: z.infer<typeof confirmPurchaseSchema>, @Req() req: Req) {
+    this.purchaseAdmin(req);
+    return this.purchases.confirm(b,req.user.id,req.actor);
   }
 
   @Allow('device') @Needs(...READ_CATALOG) @Get('terms')
@@ -545,6 +573,7 @@ export async function startBackend(options: BackendOptions) {
         [AccountService, accounts],
         [CatalogService, new CatalogService(store)],
         [SupplierService, new SupplierService(store)],
+        [PurchaseService, new PurchaseService(store)],
         [LanServer, lan],
         [DESKTOP_TOKEN, options.desktopToken],
       ]),

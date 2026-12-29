@@ -23,6 +23,9 @@ Consolidated first persistent development package; code and hardware tests not s
 Earlier versions are historical chat decisions, not claimed to be existing saved releases. This baseline adds explicit conservative implementation decisions (read-only offline mobile mode, PIN grants, transaction and recovery rules) to make the project executable. Future revisions must preserve this document in history and record changes with user authorization.
 
 ## Application releases
+### v0.3.0-alpha.2 — 2026-12-29 — M03 second mobile trial (unpublished)
+Partial F08/F09/F19: direct accepted supplier receipt, variant stock/batch/movement and balanced purchase inventory/payable journal in one transaction; idempotency, duplicate invoice guard and immutable snapshots. Permission-safe stock view and admin-only purchase/history, bilingual UI; migration 7. Test/build results pending. No real accounting use; PO, tax split/ITC, discounts/freight/bonus, payments, other stock buckets and journal sources remain pending. Alpha.1 branch preserved.
+
 ### v0.3.0-alpha.1 — 2026-12-29 — M03 mobile trial (unpublished)
 F06 partial: admin/owner dealer master, contact and GST/PAN, credit terms/limit, searchable list, archive/restore, validation, audit, migration 6; shared responsive UI with Hindi/English. Integration tests and Electron UI screenshots workflow added. Real payment, purchase, ledger, return, and barcode PIN reveal remain future work. First CI found a Typography type mismatch and resize assertion; fixed both. Commit 097def5e48cb passed all 6 CI jobs, 60 tests and Windows installer build. Four screenshots: `docs/screenshots/v0.3.0-alpha.1/`. Actual install and physical device tests Not Run. No old branch modified.
 

@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { api, nav, onFailure, open, quit, setup, shots, target } from './lib.mjs';
+
+const dataRoot=fs.mkdtempSync(path.join(os.tmpdir(),'garment-purchase-'));
+const dir=path.join(shots,'purchases');
+fs.mkdirSync(dir,{recursive:true});
+let app,page;
+try {
+  ({app,page}=await open(target(undefined,dataRoot)));
+  const cdp=await page.context().newCDPSession(page);
+  const size=async(width,height)=>{
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    await page.waitForFunction(w=>window.innerWidth===w,width);
+  };
+  const shot=async(name)=>{await page.waitForTimeout(350);await page.screenshot({path:path.join(dir,name+'.png')});};
+  await size(1366,768);
+  await setup(page);
+  const dealer=await api(page,'POST','/suppliers',{requestId:'ui-supplier-001',profile:{name:'Trial Dealer',company:'Trial Trading',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
+  assert.equal(dealer.status,201);
+  const product=await api(page,'POST','/products',{requestId:'ui-product-001',product:{name:'Cotton Shirt',category:'Shirts',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'L',color:'Blue',sku:'UI-L',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null},{size:'XL',color:'Black',sku:'UI-XL',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
+  assert.equal(product.status,201);
+  await nav(page,'Stock');
+  await page.getByTestId('stock-card').filter({hasText:'UI-L'}).waitFor();
+  await page.getByRole('tab',{name:'Purchases',exact:true}).click();
+  await page.getByRole('button',{name:'New receipt'}).click();
+  await page.getByLabel('Select dealer').fill('Trial');
+  await page.getByRole('option',{name:'Trial Dealer',exact:true}).click();
+  await page.getByLabel('Supplier invoice number').fill('UI-INVOICE-001');
+  await page.getByLabel('Invoice date').fill('2025-01-01');
+  await page.getByLabel('Find product / SKU / barcode').fill('UI-L');
+  await page.getByRole('option',{name:/UI-L/}).click();
+  await page.getByTestId('purchase-line').getByLabel('Accepted quantity').fill('10');
+  await page.getByTestId('purchase-line').getByLabel('Final cost per piece (₹)').fill('500');
+  await page.getByLabel('Find product / SKU / barcode').fill('UI-XL');
+  await page.getByRole('option',{name:/UI-XL/}).click();
+  const second=page.getByTestId('purchase-line').nth(1);
+  await second.getByLabel('Accepted quantity').fill('5');
+  await second.getByLabel('Final cost per piece (₹)').fill('600');
+  assert.match(await page.getByTestId('purchase-total').innerText(),/8,000/);
+  await shot('receipt-editor-desktop');
+  await page.getByRole('button',{name:'Confirm & add stock'}).click();
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  await page.getByTestId('purchase-card').filter({hasText:'UI-INVOICE-001'}).waitFor();
+  await shot('purchase-history-desktop');
+  await page.getByRole('button',{name:'Receipt details'}).click();
+  await page.getByRole('dialog').getByText(/UI-XL/).waitFor();
+  await shot('receipt-detail-desktop');
+  await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();
+  await page.getByRole('tab',{name:'Inventory',exact:true}).click();
+  const l=page.getByTestId('stock-card').filter({hasText:'UI-L'});
+  await l.getByText('10',{exact:true}).waitFor();
+  await page.getByTestId('stock-card').filter({hasText:'UI-XL'}).getByText('5',{exact:true}).waitFor();
+  await shot('inventory-desktop');
+  await size(390,844);
+  await page.locator('aside').waitFor({state:'detached'});
+  await page.waitForFunction(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth,undefined,{timeout:5000});
+  await shot('inventory-phone-width');
+  await page.getByRole('tab',{name:'Purchases',exact:true}).click();
+  await page.getByTestId('purchase-card').waitFor();
+  await page.waitForFunction(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth,undefined,{timeout:5000});
+  await shot('purchase-history-phone-width');
+  console.log('PASS direct purchase receipt, total, inventory update, detail and 390px layout');
+} catch(e) { await onFailure(page,dataRoot,e); }
+finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }

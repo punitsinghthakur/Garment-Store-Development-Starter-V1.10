@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [verify, 'e2e', 'e2e:access', 'e2e:catalog', 'e2e:ui', 'e2e:dealers']
+        check: [verify, 'e2e', 'e2e:access', 'e2e:catalog', 'e2e:ui', 'e2e:dealers', 'e2e:purchases']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,4 +30,10 @@ jobs:
         with:
           name: Dealer-UI-Screenshots
           path: test-results/dealers/*.png
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && matrix.check == 'e2e:purchases' }}
+        with:
+          name: Purchase-Stock-UI-Screenshots
+          path: test-results/purchases/*.png
           if-no-files-found: warn

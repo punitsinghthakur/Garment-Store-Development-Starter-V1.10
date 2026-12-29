@@ -237,4 +237,69 @@ CREATE TABLE suppliers (
 ) STRICT;
 CREATE INDEX suppliers_list ON suppliers(store_id, active, name COLLATE NOCASE, id);`,
   },
+  {
+    version: 7,
+    name: 'direct-purchase-stock-journal',
+    sql: `
+CREATE TABLE purchases (
+  id TEXT PRIMARY KEY, store_id TEXT NOT NULL REFERENCES stores(id),
+  supplier_id TEXT NOT NULL REFERENCES suppliers(id), supplier_name TEXT NOT NULL,
+  request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+  invoice_number TEXT NOT NULL, invoice_key TEXT NOT NULL, invoice_date TEXT NOT NULL,
+  received_at TEXT NOT NULL, actor TEXT NOT NULL,
+  total_paise INTEGER NOT NULL CHECK(total_paise > 0), quantity INTEGER NOT NULL CHECK(quantity > 0),
+  UNIQUE(store_id, request_id), UNIQUE(store_id, supplier_id, invoice_key)
+) STRICT;
+CREATE INDEX purchases_store_date ON purchases(store_id, received_at DESC, id);
+CREATE TABLE purchase_items (
+  id TEXT PRIMARY KEY, purchase_id TEXT NOT NULL REFERENCES purchases(id),
+  variant_id TEXT NOT NULL REFERENCES variants(id), product_name TEXT NOT NULL, sku TEXT NOT NULL,
+  size TEXT NOT NULL, color TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK(quantity > 0), unit_cost_paise INTEGER NOT NULL CHECK(unit_cost_paise > 0),
+  total_paise INTEGER NOT NULL CHECK(total_paise = quantity * unit_cost_paise),
+  UNIQUE(purchase_id, variant_id)
+) STRICT;
+CREATE TABLE purchase_batches (
+  id TEXT PRIMARY KEY, purchase_item_id TEXT NOT NULL UNIQUE REFERENCES purchase_items(id),
+  variant_id TEXT NOT NULL REFERENCES variants(id),
+  received_quantity INTEGER NOT NULL CHECK(received_quantity > 0),
+  available_quantity INTEGER NOT NULL CHECK(available_quantity >= 0 AND available_quantity <= received_quantity)
+) STRICT;
+CREATE INDEX purchase_batches_variant ON purchase_batches(variant_id);
+CREATE TABLE inventory_balances (
+  store_id TEXT NOT NULL REFERENCES stores(id), variant_id TEXT NOT NULL REFERENCES variants(id),
+  available_quantity INTEGER NOT NULL CHECK(available_quantity >= 0 AND available_quantity <= 1000000000),
+  PRIMARY KEY(store_id, variant_id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, store_id TEXT NOT NULL REFERENCES stores(id),
+  variant_id TEXT NOT NULL REFERENCES variants(id), batch_id TEXT NOT NULL REFERENCES purchase_batches(id),
+  source_type TEXT NOT NULL, source_id TEXT NOT NULL, bucket TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK(quantity != 0), at TEXT NOT NULL, actor TEXT NOT NULL,
+  UNIQUE(source_type, source_id, bucket)
+) STRICT;
+CREATE INDEX movements_variant ON stock_movements(store_id, variant_id, id);
+CREATE TABLE journal_entries (
+  id TEXT PRIMARY KEY, store_id TEXT NOT NULL REFERENCES stores(id),
+  source_type TEXT NOT NULL, source_id TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL,
+  UNIQUE(store_id, source_type, source_id)
+) STRICT;
+CREATE TABLE journal_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL REFERENCES journal_entries(id),
+  account TEXT NOT NULL, supplier_id TEXT REFERENCES suppliers(id),
+  debit_paise INTEGER NOT NULL CHECK(debit_paise >= 0),
+  credit_paise INTEGER NOT NULL CHECK(credit_paise >= 0),
+  CHECK((debit_paise > 0 AND credit_paise = 0) OR (credit_paise > 0 AND debit_paise = 0))
+) STRICT;
+CREATE TRIGGER purchase_no_update BEFORE UPDATE ON purchases BEGIN SELECT RAISE(ABORT, 'purchase is immutable'); END;
+CREATE TRIGGER purchase_no_delete BEFORE DELETE ON purchases BEGIN SELECT RAISE(ABORT, 'purchase is immutable'); END;
+CREATE TRIGGER purchase_item_no_update BEFORE UPDATE ON purchase_items BEGIN SELECT RAISE(ABORT, 'purchase item is immutable'); END;
+CREATE TRIGGER purchase_item_no_delete BEFORE DELETE ON purchase_items BEGIN SELECT RAISE(ABORT, 'purchase item is immutable'); END;
+CREATE TRIGGER movement_no_update BEFORE UPDATE ON stock_movements BEGIN SELECT RAISE(ABORT, 'stock movement is append-only'); END;
+CREATE TRIGGER movement_no_delete BEFORE DELETE ON stock_movements BEGIN SELECT RAISE(ABORT, 'stock movement is append-only'); END;
+CREATE TRIGGER journal_entry_no_update BEFORE UPDATE ON journal_entries BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;
+CREATE TRIGGER journal_entry_no_delete BEFORE DELETE ON journal_entries BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;
+CREATE TRIGGER journal_line_no_update BEFORE UPDATE ON journal_lines BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;
+CREATE TRIGGER journal_line_no_delete BEFORE DELETE ON journal_lines BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;`,
+  },
 ];
