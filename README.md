@@ -1,6 +1,6 @@
 # Garment Store Management — Development Starter V1.10
 
-The specification plus the desktop application, built milestone by milestone. **v0.1.0 (M01)** has shop setup, sign-in, users, permissions, privacy settings and an activity log. Products, stock and billing are not there yet: use dummy data only.
+The specification plus the desktop application, built milestone by milestone. **v0.2.0 (M02)** has shop setup, users and permissions, and products with sizes, colours, prices, barcodes and CSV import. Purchases, stock and billing are not there yet: use dummy data only.
 
 ## Start here
 1. Extract into a new project directory (or copy into the root of your intended empty Git repository; do not overwrite existing docs blindly).
@@ -38,6 +38,7 @@ Needs Node 24.11 or newer (developers only; shopkeepers need nothing). A portabl
 | `npm run verify` | Typecheck, lint and tests, side by side |
 | `npm run e2e` | Drives the real desktop app; add `-- --lan` for pairing with a simulated phone |
 | `npm run e2e:access` | Checks setup, users and permissions through the screens |
+| `npm run e2e:catalog` | Checks products, prices, barcodes and CSV import through the screens |
 | `npm run package` | Makes the installer in `artifacts/v<version>/` |
 | `npm run e2e:installer` | Tests install, upgrade from the previous release's installer, and uninstall |
 | `npm run android:sync` | Copies the UI into the Android project |

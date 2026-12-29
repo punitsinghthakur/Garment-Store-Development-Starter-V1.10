@@ -17,6 +17,10 @@ Consolidated first persistent development package; code and hardware tests not s
 Earlier versions are historical chat decisions, not claimed to be existing saved releases. This baseline adds explicit conservative implementation decisions (read-only offline mobile mode, PIN grants, transaction and recovery rules) to make the project executable. Future revisions must preserve this document in history and record changes with user authorization.
 
 ## Application releases
+### v0.2.0 — 2026-12-29 — M02 (local, unpublished)
+F03 F04 F05 F11: products with photo, categories, brands and archive; size and colour variants with their own SKU; MRP, default price, lowest price and expected cost with a permanent price history; shop barcodes and mapped company barcodes; search and scan lookup; CSV import; correcting list names; permissions `catalog.manage` and `price.manage`. Migration 4. F30 F32: GitHub workflow that builds the installer, and a completed lock file.
+Known issues: unsigned installer, unencrypted backups, no stock yet, physical tests not run. Results: PROJECT_STATUS.md.
+
 ### v0.1.0 — 2026-12-29 — M01 (local, unpublished)
 F01 F02 F21 F29 F32: first-run shop setup, shop settings with GSTIN check and logo, users with six roles, owner-editable permissions, sign-in with lockout, owner recovery code (new, approved 2026-12-29), dealer PIN setup, profit visibility settings (default off), append-only activity log, password required for restore, navigation in Hindi and English. Migration 3. All API routes now need a signed-in user.
 Known issues: unsigned installer, unencrypted backups, dealer PIN not used yet, physical tests not run. Results: PROJECT_STATUS.md.

@@ -1,9 +1,9 @@
 # Project status
 
 Date: 2026-12-29
-Current milestone: **M01 built and tested on the developer PC; waiting for owner review before M02**. M00 desktop is done; its Android, clean-PC and paper-print gates are still open.
+Current milestone: **M02 built and tested on the developer PC; waiting for owner review before M03**. M00 desktop is done; its Android, clean-PC and paper-print gates are still open.
 Owner decision 2026-12-29: do Android later and start M01 before the M00 gate is complete.
-Application release: v0.1.0 installer (local, unsigned, unpublished)
+Application release: v0.2.0 installer (local, unsigned, unpublished)
 Evidence and limits: see the handoff log below.
 
 ## M00 POC checklist
@@ -66,3 +66,20 @@ Not Run: CI workflow (runs only after a push), clean PC, 4 GB PC, Android (Java 
 Artifacts: `artifacts/v0.1.0/` (git-ignored), SHA-256 1164d111c92aea7510502a0ca853f926d65b31e8cc0181bfcf49e2165e173e29
 Remaining blockers: backups are not encrypted (M10), so no real shop data yet
 Next smallest task: owner review of M01, then M02 products and variants (F03 F04 F05 F11)
+
+### 2026-12-29 — M02, Claude Code
+Milestone / branch: M02 / `m02-catalog` (tag `v0.2.0`)
+Feature IDs: F03 F04 F05 F11 F30 F32
+Decisions and deviations: ADR 0003. The owner asked for installers built by GitHub; workflow `installer.yml` added.
+Test commands and actual results:
+- `npm run verify`: typecheck, lint, 52 tests, all pass
+- `npm run e2e -- --lan`: 19 checks pass (phone simulated on the same PC)
+- `npm run e2e:access`: 8 checks pass; `npm run e2e:catalog`: 7 checks pass
+- `npm run e2e:installer`: all pass; real v0.1.0 upgraded to v0.2.0 with its data and sign-in kept, then uninstalled
+- Measured on i3-7020U, 8 GB: installed app first screen 6.1 s, scan of a sample median 10 ms, working set about 517 MB. With 5,000 variants (development build): CSV check 2.5 s, import 2.0 s, product search median 19 ms, barcode median 8 ms
+
+GitHub CI: failed on the M01 and M02 pushes at `npm ci`, before any test, because 26 optional packages were missing from the lock file. Lock file completed; `npm ci --dry-run` passes. Not yet run on GitHub after the fix.
+Not Run: a separate test that the price window resets when someone else changes the price; clean PC, 4 GB PC, Android, paper printer, USB scanner, camera
+Artifacts: `artifacts/v0.2.0/` (git-ignored), SHA-256 b6699efa66488e78aaa1c8f9d0ae04c08c6c2e868585cd3b5bcda1f0703c0af7
+Remaining blockers: backups are not encrypted (M10), so no real shop data yet. The GitHub repository became public on 2026-12-29.
+Next smallest task: owner review of M02, then M03 dealers, purchases and stock (F06 F07 F08 F09 F19 F22)
