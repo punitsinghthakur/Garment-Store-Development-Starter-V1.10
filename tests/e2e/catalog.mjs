@@ -45,6 +45,18 @@ try {
   await page.getByTestId('price-change').filter({ hasText: 'Diwali' }).waitFor();
   assert.equal(await page.getByTestId('price-change').count(), 2);
   await shot('variant-edit');
+  // Someone else changes the price while this window is open: it must start again from the new price.
+  await page.getByRole('dialog').getByLabel('Selling price').fill('850');
+  const pid = (await api(page, 'GET', '/products')).body.items[0].id;
+  const v = (await api(page, 'GET', `/products/${pid}`)).body.variants.find((x) => x.pricePaise === 90000);
+  const other = { mrpPaise: v.mrpPaise, pricePaise: 88000, floorPaise: v.floorPaise, reason: 'Elsewhere' };
+  assert.equal((await api(page, 'PUT', `/variants/${v.id}/price`, { version: v.version, price: other })).status, 200);
+  await page.getByTestId('price-change').filter({ hasText: 'Elsewhere' }).waitFor();
+  assert.equal(await page.getByRole('dialog').getByLabel('Selling price').inputValue(), '880');
+  ok('price window starts again when someone else changes the price');
+  await page.getByRole('dialog').getByLabel('Selling price').fill('900');
+  await page.getByRole('button', { name: 'Change default price' }).click();
+  await page.getByTestId('price-change').nth(3).waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
   await blueL.filter({ hasText: '₹900' }).waitFor();
   assert.equal(await rows.filter({ hasText: '₹800' }).count(), 3);
@@ -56,14 +68,14 @@ try {
   await shot('product');
   ok('photo is shrunk, saved and shown');
 
-  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByLabel('Search').fill('8901234567894');
   await page.keyboard.press('Enter');
   await page.locator('[data-testid=variant].Mui-selected').filter({ hasText: 'Blue' }).waitFor();
   ok('scanning a company barcode opens exactly that variant');
   await page.getByRole('button', { name: 'Archive' }).click();
   await page.getByText('Archived: not for sale').waitFor();
-  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByText('Nothing here yet').waitFor();
   await page.getByRole('tab', { name: 'Archived' }).click();
   await page.getByTestId('product').waitFor();

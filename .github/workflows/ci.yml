@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [verify, 'e2e', 'e2e:access', 'e2e:catalog']
+        check: [verify, 'e2e', 'e2e:access', 'e2e:catalog', 'e2e:ui']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

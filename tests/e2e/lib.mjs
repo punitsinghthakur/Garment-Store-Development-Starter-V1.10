@@ -55,6 +55,11 @@ export async function signIn(page, username = owner.username, password = owner.p
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
+export async function signOut(page) {
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).waitFor();
+}
 export const nav = (page, name) => page.getByRole('navigation').getByText(name, { exact: true }).click();
 export const settingsTab = async (page, name) => {
   await nav(page, 'Settings');

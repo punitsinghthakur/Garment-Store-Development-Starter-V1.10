@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { api, nav, onFailure, open, quit, settingsTab, setup, shots, signIn, takeRecoveryCode, target } from './lib.mjs';
+import { api, nav, onFailure, open, quit, settingsTab, setup, shots, signIn, signOut, takeRecoveryCode, target } from './lib.mjs';
 
 const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'garment-access-'));
 let count = 0;
@@ -52,7 +52,7 @@ try {
   await page.screenshot({ path: path.join(shots, 'settings-permissions.png'), fullPage: true });
   ok('owner adds a cashier');
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await signIn(page, 'ravi', 'wrong-pass');
   await page.getByText('Wrong user name or password').waitFor();
   await signIn(page, 'ravi', 'ravi-pass-1');
@@ -64,7 +64,7 @@ try {
   assert.equal((await api(page, 'GET', '/users')).status, 403);
   ok('cashier sees only what the role allows, in the screens and in the API');
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await page.getByRole('button', { name: 'Owner forgot the password?' }).click();
   await page.getByLabel('User name').fill('malik');
   await page.getByLabel('Recovery code').fill(code.toLowerCase());
@@ -75,7 +75,7 @@ try {
   await page.getByTestId('recovery-code').waitFor();
   await page.screenshot({ path: path.join(shots, 'recovery-code.png') });
   assert.notEqual(await takeRecoveryCode(page), code);
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await signIn(page, 'malik', 'remember-this-1');
   await page.getByTestId('shop-name').waitFor();
   ok('forgotten owner password is reset with the recovery code, which is then replaced');

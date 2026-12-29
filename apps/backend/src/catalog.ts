@@ -86,8 +86,10 @@ export class CatalogService {
       (t) => t.id !== id && t.kind === term.kind && t.parentId === term.parentId && key(t.name) === key(name),
     );
     if (taken) throw new ConflictException('This name is already in the list');
-    this.sql('UPDATE catalog_terms SET name = ? WHERE id = ?').run(name, id);
-    this.store.audit(actor, 'term.rename', `${term.kind}: ${term.name} → ${name}`);
+    this.db.transaction(() => {
+      this.sql('UPDATE catalog_terms SET name = ?, name_key = ? WHERE id = ?').run(name, key(name), id);
+      this.store.audit(actor, 'term.rename', `${term.kind}: ${term.name} → ${name}`);
+    })();
     this.store.bump();
   }
   /** Finds the name ignoring case, or adds it. */
@@ -124,7 +126,9 @@ export class CatalogService {
         `SELECT p.id, p.name, coalesce(c.name, '') AS category, coalesce(b.name, '') AS brand, p.active,
            (SELECT count(*) FROM variants WHERE product_id = p.id AND active = 1) AS variantCount,
            (SELECT coalesce(min(price_paise), 0) FROM variants WHERE product_id = p.id AND active = 1) AS minPricePaise,
-           (SELECT coalesce(max(price_paise), 0) FROM variants WHERE product_id = p.id AND active = 1) AS maxPricePaise
+           (SELECT coalesce(max(price_paise), 0) FROM variants WHERE product_id = p.id AND active = 1) AS maxPricePaise,
+           (SELECT coalesce(min(sku), '') FROM variants WHERE product_id = p.id) AS sku,
+           CASE WHEN EXISTS (SELECT 1 FROM product_photos WHERE product_id = p.id) THEN p.updated_at ELSE '' END AS photoVersion
          ${from} ORDER BY p.name_key, p.id LIMIT ${PAGE_SIZE} OFFSET @offset`,
       )
       .all({ ...args, offset: page * PAGE_SIZE }) as (Omit<ProductSummary, 'active'> & { active: number })[];
@@ -219,9 +223,12 @@ export class CatalogService {
   setPhoto(id: string, photo: string, viewer: Viewer) {
     checkPicture(photo);
     this.product(id, viewer);
-    if (photo) this.sql('INSERT OR REPLACE INTO product_photos VALUES (?, ?)').run(id, photo);
-    else this.sql('DELETE FROM product_photos WHERE product_id = ?').run(id);
-    this.store.audit(viewer.actor, photo ? 'product.photo' : 'product.photo.remove', id);
+    this.db.transaction(() => {
+      if (photo) this.sql('INSERT OR REPLACE INTO product_photos VALUES (?, ?)').run(id, photo);
+      else this.sql('DELETE FROM product_photos WHERE product_id = ?').run(id);
+      this.sql('UPDATE products SET updated_at = ? WHERE id = ?').run(now(), id);
+      this.store.audit(viewer.actor, photo ? 'product.photo' : 'product.photo.remove', id);
+    })();
     this.store.bump();
   }
 
@@ -351,8 +358,10 @@ export class CatalogService {
     if (!row) throw new NotFoundException('Unknown barcode');
     if (row.kind === 'internal') throw new BadRequestException('The shop barcode cannot be removed');
     const v = this.variant(row.id);
-    this.sql('DELETE FROM barcodes WHERE code = ?').run(code);
-    this.store.audit(viewer.actor, 'barcode.remove', `${v.sku}: ${code}`);
+    this.db.transaction(() => {
+      this.sql('DELETE FROM barcodes WHERE code = ?').run(code);
+      this.store.audit(viewer.actor, 'barcode.remove', `${v.sku}: ${code}`);
+    })();
     this.store.bump();
     return this.product(v.productId, viewer);
   }
@@ -427,6 +436,9 @@ export class CatalogService {
     } else if (this.findVariant(productId, this.term('size', variant.size), this.term('color', variant.color))) {
       result.skipped++;
       return;
+    }
+    if ((this.sql('SELECT count(*) FROM variants WHERE product_id = ?').pluck().get(productId) as number) >= MAX_VARIANTS) {
+      throw new BadRequestException('Too many variants for one product');
     }
     this.insertVariant(productId, variant, viewer);
     result.newVariants++;

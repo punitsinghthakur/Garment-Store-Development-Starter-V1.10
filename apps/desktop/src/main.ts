@@ -147,6 +147,8 @@ function createWindow() {
   window = new BrowserWindow({
     width: 1200,
     height: 800,
+    minWidth: 360,
+    minHeight: 480,
     show: false,
     icon: path.join(import.meta.dirname, 'icon.png'),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },

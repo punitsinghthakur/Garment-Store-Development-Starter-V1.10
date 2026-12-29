@@ -2,6 +2,7 @@ import { Alert, Box, Button } from '@mui/material';
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
+import { Icon } from '../ui';
 
 /** Offline camera reader (barcodes and QR). Stops itself after the first result. */
 export function CameraScanner({ label, onResult }: { label: string; onResult(text: string): void }) {
@@ -43,6 +44,7 @@ export function CameraScanner({ label, onResult }: { label: string; onResult(tex
     <Box>
       <Button
         variant="outlined"
+        startIcon={<Icon name="camera" />}
         onClick={() => {
           setError('');
           setOpen(!open);

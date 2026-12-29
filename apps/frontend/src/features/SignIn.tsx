@@ -1,9 +1,10 @@
-import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { passwordSchema, pinSchema, recoveryCodeSchema, usernameSchema, type StoreProfileInput } from '@garment/contracts';
 import { useError, useT } from '../i18n';
 import { platform } from '../platform';
 import { useSignIn } from '../session';
+import { PasswordField, Section } from '../ui';
 import { StoreForm, emptyStore, invalidFields } from './StoreForm';
 
 function Recover({ onBack }: { onBack(): void }) {
@@ -16,21 +17,20 @@ function Recover({ onBack }: { onBack(): void }) {
   const valid = usernameSchema.safeParse(v.username).success && recoveryCodeSchema.safeParse(v.code).success &&
     passwordSchema.safeParse(v.newPassword).success && v.again === v.newPassword;
   return (
-    <Paper sx={{ p: 3, maxWidth: 480, mx: 'auto', width: '100%' }} component="form" onSubmit={(e: React.FormEvent) => {
+    <Section title={t('forgot')} icon="lock"><form onSubmit={(e: React.FormEvent) => {
       e.preventDefault();
       recover.mutate({ username: v.username, code: v.code, newPassword: v.newPassword });
     }}>
       <Stack spacing={2}>
-        <Typography variant="h6" component="h2">{t('forgot')}</Typography>
         {recover.error && <Alert severity="error">{showError(recover.error)}</Alert>}
         <TextField autoFocus label={t('username')} value={v.username} onChange={set('username')} />
         <TextField label={t('recoveryCode')} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" value={v.code} autoComplete="off" onChange={set('code')} />
-        <TextField type="password" label={t('newPassword')} helperText={t('passwordRule')} value={v.newPassword} autoComplete="new-password" onChange={set('newPassword')} />
-        <TextField type="password" label={t('passwordAgain')} value={v.again} autoComplete="new-password" error={mismatch} helperText={mismatch ? t('mismatch') : ''} onChange={set('again')} />
-        <Button type="submit" variant="contained" disabled={!valid || recover.isPending}>{t('recoverButton')}</Button>
+        <PasswordField label={t('newPassword')} helperText={t('passwordRule')} value={v.newPassword} autoComplete="new-password" onChange={set('newPassword')} />
+        <PasswordField label={t('passwordAgain')} value={v.again} autoComplete="new-password" error={mismatch} helperText={mismatch ? t('mismatch') : ''} onChange={set('again')} />
+        <Button type="submit" size="large" variant="contained" disabled={!valid || recover.isPending}>{t('recoverButton')}</Button>
         <Button onClick={onBack}>{t('back')}</Button>
       </Stack>
-    </Paper>
+    </form></Section>
   );
 }
 
@@ -43,19 +43,18 @@ export function Login() {
   const [forgot, setForgot] = useState(false);
   if (forgot) return <Recover onBack={() => setForgot(false)} />;
   return (
-    <Paper sx={{ p: 3, maxWidth: 400, mx: 'auto', width: '100%' }} component="form" onSubmit={(e: React.FormEvent) => {
+    <Section title={t('signIn')} icon="user"><form onSubmit={(e: React.FormEvent) => {
       e.preventDefault();
       login.mutate({ username, password }, { onError: () => setPassword('') });
     }}>
       <Stack spacing={2}>
-        <Typography variant="h6" component="h2">{t('signIn')}</Typography>
         {login.error && <Alert severity="error">{showError(login.error)}</Alert>}
         <TextField autoFocus label={t('username')} value={username} autoComplete="username" onChange={(e) => setUsername(e.target.value)} />
-        <TextField type="password" label={t('password')} value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
-        <Button type="submit" variant="contained" disabled={login.isPending || !username || !password}>{t('signIn')}</Button>
+        <PasswordField label={t('password')} value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
+        <Button type="submit" size="large" variant="contained" disabled={login.isPending || !username || !password}>{t('signIn')}</Button>
         {platform.kind === 'desktop' && <Button onClick={() => setForgot(true)}>{t('forgot')}</Button>}
       </Stack>
-    </Paper>
+    </form></Section>
   );
 }
 
@@ -75,31 +74,30 @@ export function Setup() {
     pin: !pinSchema.safeParse(owner.pin).success,
   };
   const valid = badStore.size === 0 && !Object.values(bad).some(Boolean);
-  const field = (key: keyof typeof owner, label: string, help = '', type = 'text') => (
-    <TextField required type={type} label={label} helperText={help} value={owner[key]} error={checked && bad[key]}
-      autoComplete={type === 'password' ? 'new-password' : 'off'} onChange={(e) => setOwner({ ...owner, [key]: e.target.value })} />
+  const field = (key: keyof typeof owner, label: string, help = '', Input: typeof PasswordField | typeof TextField = TextField) => (
+    <Input required label={label} helperText={help} value={owner[key]} error={checked && bad[key]}
+      autoComplete={Input === PasswordField ? 'new-password' : 'off'} onChange={(e) => setOwner({ ...owner, [key]: e.target.value })} />
   );
   return (
-    <Paper sx={{ p: 3 }} component="form" noValidate onSubmit={(e: React.FormEvent) => {
+    <Section title={t('setupTitle')} icon="shop"><form noValidate onSubmit={(e: React.FormEvent) => {
       e.preventDefault();
       setChecked(true);
       const { again: _again, ...account } = owner;
       if (valid) setup.mutate({ store, owner: account });
     }}>
       <Stack spacing={2}>
-        <Typography variant="h6" component="h2">{t('setupTitle')}</Typography>
         <StoreForm value={store} onChange={setStore} invalid={checked ? badStore : new Set()} />
-        <Typography variant="h6" component="h2">{t('ownerDetails')}</Typography>
+        <Typography variant="h3" component="h2" sx={{ pt: 1 }}>{t('ownerDetails')}</Typography>
         {field('displayName', t('fullName'))}
         {field('username', t('username'), t('usernameRule'))}
-        {field('password', t('password'), t('passwordRule'), 'password')}
-        {field('again', t('passwordAgain'), checked && bad.again ? t('mismatch') : '', 'password')}
-        {field('pin', t('pin'), t('pinRule'), 'password')}
+        {field('password', t('password'), t('passwordRule'), PasswordField)}
+        {field('again', t('passwordAgain'), checked && bad.again ? t('mismatch') : '', PasswordField)}
+        {field('pin', t('pin'), t('pinRule'), PasswordField)}
         <Alert severity="warning">{t('ownerWarning')}</Alert>
         {checked && !valid && <Alert severity="error">{t('checkFields')}</Alert>}
         {setup.error && <Alert severity="error">{showError(setup.error)}</Alert>}
-        <Button type="submit" variant="contained" disabled={setup.isPending}>{t('finish')}</Button>
+        <Button type="submit" size="large" variant="contained" disabled={setup.isPending}>{t('finish')}</Button>
       </Stack>
-    </Paper>
+    </form></Section>
   );
 }

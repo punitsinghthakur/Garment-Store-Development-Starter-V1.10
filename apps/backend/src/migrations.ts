@@ -201,4 +201,12 @@ BEGIN SELECT RAISE(ABORT, 'price history is append-only'); END;
 CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
 BEGIN SELECT RAISE(ABORT, 'price history is append-only'); END;`,
   },
+  {
+    // v0.2.0 kept the old search key when a name was corrected. Scripts with capital letters outside
+    // ASCII are left alone, because SQLite cannot lower-case them.
+    version: 5,
+    name: 'term-search-keys',
+    sql: `UPDATE OR IGNORE catalog_terms SET name_key = lower(name)
+WHERE name_key <> lower(name) AND name NOT GLOB '*[À-ԯ]*';`,
+  },
 ];

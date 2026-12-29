@@ -1,9 +1,10 @@
-import { Alert, Button, Dialog, DialogActions, DialogContent, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import type { PrintJob, SampleRecord } from '@garment/contracts';
 import { useT } from '../i18n';
 import { platform } from '../platform';
+import { Icon, Section } from '../ui';
 import { CameraScanner } from './Scanner';
 
 export function Samples({ online }: { online: boolean }) {
@@ -51,8 +52,8 @@ export function Samples({ online }: { online: boolean }) {
 
   return (
     <>
-      <Paper sx={{ p: 2 }} component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); save.mutate(); }}>
-        <Typography variant="h6">{t('samples')}</Typography>
+      <Alert severity="info" icon={<Icon name="test" />}>{t('testNote')}</Alert>
+      <Section title={t('samples')} icon="test"><form onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         {error && <Alert severity="error">{error.message}</Alert>}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ my: 1 }}>
           <TextField size="small" required label={t('name')} value={name} onChange={edited(setName)} />
@@ -62,17 +63,16 @@ export function Samples({ online }: { online: boolean }) {
             {(printers.data ?? []).map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
           </TextField>
         </Stack>
-        {samples.data?.length === 0 && <Typography color="text.secondary">{t('empty')}</Typography>}
+        {samples.data?.length === 0 && <Typography color="textSecondary">{t('empty')}</Typography>}
         {samples.data?.map((s) => (
           <Stack key={s.id} direction="row" spacing={1} data-testid="sample" sx={{ alignItems: 'center' }}>
             <Typography sx={{ flex: 1 }}>{s.name} × {s.quantity} <small>{s.code}</small></Typography>
             <Button size="small" disabled={!online || !selected || print.isPending} onClick={() => print.mutate(s.id)}>{t('print')}</Button>
           </Stack>
         ))}
-      </Paper>
-      <Paper sx={{ p: 2 }}>
-        <Typography variant="h6">{t('jobs')}</Typography>
-        {jobs.data?.length === 0 && <Typography color="text.secondary">{t('empty')}</Typography>}
+      </form></Section>
+      <Section title={t('jobs')} icon="history">
+        {jobs.data?.length === 0 && <Typography color="textSecondary">{t('empty')}</Typography>}
         {jobs.data?.map((j) => (
           <Stack key={j.id} direction="row" spacing={1} data-testid="job" data-status={j.status} sx={{ alignItems: 'center' }}>
             <Typography sx={{ flex: 1 }}>{j.printer}: {t(j.status)} ({j.attempts}) {j.error}</Typography>
@@ -81,9 +81,8 @@ export function Samples({ online }: { online: boolean }) {
             )}
           </Stack>
         ))}
-      </Paper>
-      <Paper sx={{ p: 2 }}>
-        <Typography variant="h6">{t('scan')}</Typography>
+      </Section>
+      <Section title={t('scan')} icon="search">
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
           <Stack direction="row" spacing={1} component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); find.mutate(code); setCode(''); }}>
             <TextField size="small" label={t('scanHint')} value={code} onChange={(e) => setCode(e.target.value)} />
@@ -93,7 +92,7 @@ export function Samples({ online }: { online: boolean }) {
           {find.data && <Alert data-testid="scan-result">{find.data.code}: {find.data.name} × {find.data.quantity}</Alert>}
           {find.error && <Alert severity="error">{find.error.message}</Alert>}
         </Stack>
-      </Paper>
+      </Section>
       <Dialog open={!!uncertain} onClose={() => setUncertain(null)}>
         <DialogContent>{t('mayBePrinted')}</DialogContent>
         <DialogActions>

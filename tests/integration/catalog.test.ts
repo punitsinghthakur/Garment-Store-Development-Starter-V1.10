@@ -209,3 +209,34 @@ test('after a restore the catalog reads and writes the restored database', async
   const again = { requestId: 'after-restore', product: { ...product, name: 'New' }, variants: [variant('M', '')] };
   expect((await b.desktop('POST', '/products', again, TOKEN, session)).status).toBe(201);
 });
+
+test('a corrected name is found under its new spelling, not duplicated', async () => {
+  const b = await start();
+  await make(b, { category: 'Shrits', subcategory: '' });
+  const [term] = (await b.desktop('GET', '/terms')).body.filter((t: { name: string }) => t.name === 'Shrits');
+  expect((await b.desktop('PATCH', `/terms/${term.id}`, { name: 'Shirts' })).status).toBe(200);
+  await make(b, { name: 'Second', category: 'SHIRTS', subcategory: '' });
+  const names = (await b.desktop('GET', '/terms')).body.filter((t: { kind: string }) => t.kind === 'category').map((t: { name: string }) => t.name);
+  expect(names).toEqual(['Shirts']);
+});
+
+test('the list shows the first SKU and a photo version that changes with the photo', async () => {
+  const b = await start();
+  const { id } = (await make(b)).body;
+  const item = async () => (await b.desktop('GET', '/products')).body.items[0];
+  expect(await item()).toMatchObject({ sku: 'G000001', photoVersion: '' });
+  const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await b.desktop('PUT', `/products/${id}/photo`, { photo });
+  const first = (await item()).photoVersion;
+  expect(first).not.toBe('');
+  await new Promise((r) => setTimeout(r, 5));
+  await b.desktop('PUT', `/products/${id}/photo`, { photo });
+  expect((await item()).photoVersion).not.toBe(first);
+});
+
+test('import keeps the limit of variants per product', async () => {
+  const b = await start();
+  const rows = Array.from({ length: 301 }, (_, i) => `Big,${i},100`);
+  const r = await b.desktop('POST', '/imports/products/validate', { csv: ['product,size,mrp', ...rows].join('\n') });
+  expect(r.body.errors).toEqual([{ line: 302, message: 'Too many variants for one product' }]);
+});

@@ -1,10 +1,11 @@
-import { Alert, Button, FormControlLabel, Paper, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Button, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toDataURL } from 'qrcode';
 import { useState } from 'react';
 import { shortFingerprint, type DeviceInfo, type LanStatus, type PairingQr } from '@garment/contracts';
 import { useT } from '../i18n';
 import { platform } from '../platform';
+import { Section } from '../ui';
 
 export function Lan() {
   const t = useT();
@@ -29,9 +30,8 @@ export function Lan() {
   });
   const error = act.error ?? connect.error;
   return (
-    <Paper sx={{ p: 2 }}>
+    <Section title={t('lan')} icon="device">
       <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-        <Typography variant="h6">{t('lan')}</Typography>
         <FormControlLabel
           label={t('lanOn')}
           control={
@@ -56,7 +56,7 @@ export function Lan() {
         )}
         {offer && (
           <>
-            <img src={offer.image} alt="QR" width={280} height={280} data-testid="pairing-qr" />
+            <img src={offer.image} alt="QR" width={280} height={280} data-testid="pairing-qr" style={{ borderRadius: 12, maxWidth: '100%', height: 'auto' }} />
             <Typography>{t('code')}: <strong>{offer.qr.nonce}</strong></Typography>
           </>
         )}
@@ -74,13 +74,13 @@ export function Lan() {
           <Stack key={d.id} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Typography>{d.name}</Typography>
             {d.revokedAt ? (
-              <Typography color="text.secondary">{t('revoked')}</Typography>
+              <Typography color="textSecondary">{t('revoked')}</Typography>
             ) : (
               <Button size="small" color="error" onClick={() => act.mutate({ method: 'DELETE', path: `/devices/${d.id}` })}>{t('revoke')}</Button>
             )}
           </Stack>
         ))}
       </Stack>
-    </Paper>
+    </Section>
   );
 }

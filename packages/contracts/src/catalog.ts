@@ -153,6 +153,10 @@ export interface ProductSummary {
   variantCount: number;
   minPricePaise: number;
   maxPricePaise: number;
+  /** First SKU of the product; the others are on its page. */
+  sku: string;
+  /** Changes when the photo changes; empty without a photo. */
+  photoVersion: string;
 }
 export interface ProductPage {
   items: ProductSummary[];

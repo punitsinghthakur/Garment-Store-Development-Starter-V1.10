@@ -5,6 +5,7 @@ import { IMPORT_COLUMNS, type ImportPreview } from '@garment/contracts';
 import { useError, useT } from '../i18n';
 import { platform } from '../platform';
 import { useSave } from '../session';
+import { usePhone } from '../ui';
 
 const TEMPLATE = [
   IMPORT_COLUMNS.join(','),
@@ -29,7 +30,7 @@ export function ImportDialog({ onClose }: { onClose(): void }) {
   const preview = check.data?.preview;
   const ready = !!file && !!preview && preview.errors.length === 0 && preview.newVariants > 0;
   return (
-    <Dialog open fullWidth onClose={onClose}>
+    <Dialog open fullWidth fullScreen={usePhone()} onClose={onClose}>
       <DialogTitle>{t('importCsv')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>

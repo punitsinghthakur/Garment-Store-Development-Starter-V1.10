@@ -1,8 +1,9 @@
-import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { DEFAULT_LAN_PORT, pairingQrSchema, shortFingerprint } from '@garment/contracts';
 import { useT } from '../i18n';
 import { android, fromQr, type Connection } from '../platform';
+import { Section } from '../ui';
 import { CameraScanner } from './Scanner';
 
 export function Pairing({ onPaired }: { onPaired(): void }) {
@@ -63,9 +64,8 @@ export function Pairing({ onPaired }: { onPaired(): void }) {
 
   if (state === 'waiting') return <Alert severity="info">{t('waiting')}</Alert>;
   return (
-    <Paper sx={{ p: 2 }}>
+    <Section title={t('pairTitle')} icon="device">
       <Stack spacing={2}>
-        <Typography variant="h6">{t('pairTitle')}</Typography>
         {error && <Alert severity="error">{error}</Alert>}
         <CameraScanner label={t('scanQr')} onResult={scanned} />
         <Typography>{t('manual')}</Typography>
@@ -79,6 +79,6 @@ export function Pairing({ onPaired }: { onPaired(): void }) {
           <Button variant="contained" disabled={state === 'busy' || !address || !code} onClick={() => void check()}>{t('check')}</Button>
         )}
       </Stack>
-    </Paper>
+    </Section>
   );
 }

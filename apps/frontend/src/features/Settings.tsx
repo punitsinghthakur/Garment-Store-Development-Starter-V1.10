@@ -1,5 +1,5 @@
 import {
-  Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, FormControlLabel, MenuItem, Paper, Stack, Switch, Tab,
+  Alert, Button, Box, Checkbox, Dialog, DialogActions, DialogContent, FormControlLabel, MenuItem, Paper, Stack, Switch, Tab,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography,
 } from '@mui/material';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import {
 import { useError, useT, type TextKey } from '../i18n';
 import { platform } from '../platform';
 import { ShowRecoveryCode, useSave, useSession } from '../session';
+import { Icon, Loading, PasswordField, Section, ThemeSwitch, usePhone, type IconName } from '../ui';
 import { Backups } from './Backups';
 import { Lan } from './Lan';
 import { StoreForm, invalidFields } from './StoreForm';
@@ -31,7 +32,7 @@ function StoreSettings() {
   // The version is taken when editing starts, so someone else's change in between is not overwritten.
   const [draft, setDraft] = useState<{ version: number; profile: StoreProfileInput } | null>(null);
   const save = useSave<{ version: number; profile: StoreProfileInput }>('PUT', () => '/store');
-  if (!store.data) return null;
+  if (!store.data) return <Loading />;
   const { currency: _c, timezone: _t, version, ...saved } = store.data;
   const profile = draft?.profile ?? saved;
   const invalid = invalidFields(profile);
@@ -86,11 +87,11 @@ function Users() {
         </Table>
       </TableContainer>
       <Result save={update} />
-      <Typography variant="h6" component="h3">{t('addUser')}</Typography>
+      <Typography variant="h3">{t('addUser')}</Typography>
       <Stack spacing={2} component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); create.mutate(form, { onSuccess: () => setForm(blank) }); }}>
         <TextField label={t('fullName')} value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
         <TextField label={t('username')} helperText={t('usernameRule')} value={form.username} autoComplete="off" onChange={(e) => setForm({ ...form, username: e.target.value })} />
-        <TextField type="password" label={t('password')} helperText={t('passwordRule')} value={form.password} autoComplete="new-password" onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        <PasswordField label={t('password')} helperText={t('passwordRule')} value={form.password} autoComplete="new-password" onChange={(e) => setForm({ ...form, password: e.target.value })} />
         <TextField select label={t('role')} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
           {allowed.map((r) => <MenuItem key={r} value={r}>{t(r)}</MenuItem>)}
         </TextField>
@@ -99,8 +100,8 @@ function Users() {
       </Stack>
       <Dialog open={!!resetting} onClose={closeReset}>
         <DialogContent>
-          <Typography sx={{ mb: 2 }}>{t('resetPassword')}: {resetting?.displayName}</Typography>
-          <TextField type="password" label={t('newPassword')} helperText={t('passwordRule')} value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
+          <Typography variant="h3" sx={{ mb: 2 }}>{t('resetPassword')}: {resetting?.displayName}</Typography>
+          <PasswordField label={t('newPassword')} helperText={t('passwordRule')} value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
         </DialogContent>
         <DialogActions>
           <Button onClick={closeReset}>{t('cancel')}</Button>
@@ -116,7 +117,7 @@ function RolePermissions() {
   const t = useT();
   const roles = useQuery({ queryKey: ['roles'], queryFn: get<Record<string, Permission[]>>('/roles') });
   const save = useSave<{ role: string; permissions: Permission[] }>('PUT', (v) => `/roles/${v.role}`, (v) => ({ permissions: v.permissions }));
-  if (!roles.data) return null;
+  if (!roles.data) return <Loading />;
   const names = Object.keys(roles.data) as Role[];
   return (
     <Stack spacing={2}>
@@ -151,11 +152,11 @@ function Privacy() {
   const settings = useQuery({ queryKey: ['profit'], queryFn: get<ProfitSettings>('/settings/profit') });
   const save = useSave<ProfitSettings>('PUT', () => '/settings/profit');
   const s = settings.data;
-  if (!s) return null;
+  if (!s) return <Loading />;
   return (
     <Stack spacing={1}>
       <FormControlLabel label={t('profitMaster')} control={<Switch checked={s.enabled} disabled={save.isPending} onChange={(_, enabled) => save.mutate({ ...s, enabled })} />} />
-      <Typography color="text.secondary">{t('profitHelp')}</Typography>
+      <Typography color="textSecondary">{t('profitHelp')}</Typography>
       <Typography sx={{ pt: 1 }}>{t('profitWhere')}</Typography>
       {PROFIT_SURFACES.map((k) => (
         <FormControlLabel key={k} label={t(k)} control={<Checkbox checked={s.surfaces[k]} disabled={!s.enabled || save.isPending} onChange={(_, on) => save.mutate({ ...s, surfaces: { ...s.surfaces, [k]: on } })} />} />
@@ -193,7 +194,7 @@ function Audit() {
   );
 }
 
-function SecretForm({ path, field, label, check, type }: { path: string; field: string; label: TextKey; check(v: string): boolean; type: TextKey }) {
+function SecretForm({ path, field, check, type }: { path: string; field: string; check(v: string): boolean; type: TextKey }) {
   const t = useT();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -204,10 +205,9 @@ function SecretForm({ path, field, label, check, type }: { path: string; field: 
       e.preventDefault();
       save.mutate({ currentPassword: current, [field]: next }, { onSettled: () => { setCurrent(''); setNext(''); setAgain(''); } });
     }}>
-      <Typography variant="h6" component="h3">{t(label)}</Typography>
-      <TextField type="password" label={t('currentPassword')} value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
-      <TextField type="password" label={t(type)} value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
-      <TextField type="password" label={`${t(type)} (2)`} value={again} autoComplete="new-password" error={!!again && again !== next} helperText={again && again !== next ? t('mismatch') : ''} onChange={(e) => setAgain(e.target.value)} />
+      <PasswordField label={t('currentPassword')} value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
+      <PasswordField label={t(type)} value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
+      <PasswordField label={`${t(type)} (2)`} value={again} autoComplete="new-password" error={!!again && again !== next} helperText={again && again !== next ? t('mismatch') : ''} onChange={(e) => setAgain(e.target.value)} />
       <Result save={save} />
       <Button type="submit" variant="contained" disabled={!current || !check(next) || next !== again || save.isPending}>{t('save')}</Button>
     </Stack>
@@ -226,50 +226,55 @@ function RecoveryForm() {
         onSettled: () => setCurrent(''),
       });
     }}>
-      <Typography variant="h6" component="h3">{t('recoveryNew')}</Typography>
-      <TextField type="password" label={t('currentPassword')} value={currentPassword} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
+      <PasswordField label={t('currentPassword')} value={currentPassword} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
       <Result save={save} />
       <Button type="submit" variant="contained" disabled={!currentPassword || save.isPending}>{t('recoveryNew')}</Button>
     </Stack>
   );
 }
 function Account() {
+  const t = useT();
   const { user } = useSession();
   return (
-    <Stack spacing={4}>
-      <SecretForm path="/auth/password" field="newPassword" label="changePassword" type="newPassword" check={(v) => passwordSchema.safeParse(v).success} />
+    <Stack spacing={2}>
+      <Section title={t('appearance')} icon="sun"><ThemeSwitch /></Section>
+      <Section title={t('changePassword')} icon="lock"><SecretForm path="/auth/password" field="newPassword" type="newPassword" check={(v) => passwordSchema.safeParse(v).success} /></Section>
       {user && isAdministrator(user.role) && platform.kind === 'desktop' && (
-        <SecretForm path="/auth/admin-pin" field="pin" label="changePin" type="pin" check={(v) => pinSchema.safeParse(v).success} />
+        <Section title={t('changePin')} icon="shield"><SecretForm path="/auth/admin-pin" field="pin" type="pin" check={(v) => pinSchema.safeParse(v).success} /></Section>
       )}
-      {user?.role === 'owner' && platform.kind === 'desktop' && <RecoveryForm />}
+      {user?.role === 'owner' && platform.kind === 'desktop' && <Section title={t('recoveryNew')} icon="lock"><RecoveryForm /></Section>}
     </Stack>
   );
 }
 
-export function Settings() {
+export function Settings({ start }: { start: TextKey | null }) {
   const t = useT();
+  const phone = usePhone();
   const { user, permissions } = useSession();
   const owner = user?.role === 'owner';
   const can = (p: Permission) => platform.kind === 'desktop' && permissions.includes(p);
-  const all: [TextKey, boolean, () => React.ReactNode][] = [
-    ['storeTab', can('store.manage'), () => <StoreSettings />],
-    ['usersTab', can('users.manage'), () => <Users />],
-    ['rolesTab', owner && platform.kind === 'desktop', () => <RolePermissions />],
-    ['privacyTab', owner && platform.kind === 'desktop', () => <Privacy />],
-    ['devicesTab', can('devices.manage'), () => <Lan />],
-    ['backups', can('backup.manage'), () => <Backups />],
-    ['auditTab', can('audit.view'), () => <Audit />],
-    ['accountTab', true, () => <Account />],
+  // Screens that bring their own cards are not wrapped in another one.
+  const all: [TextKey, IconName, boolean, () => React.ReactNode, 'bare'?][] = [
+    ['storeTab', 'shop', can('store.manage'), () => <StoreSettings />],
+    ['usersTab', 'users', can('users.manage'), () => <Users />],
+    ['rolesTab', 'shield', owner && platform.kind === 'desktop', () => <RolePermissions />],
+    ['privacyTab', 'lock', owner && platform.kind === 'desktop', () => <Privacy />],
+    ['devicesTab', 'device', can('devices.manage'), () => <Lan />, 'bare'],
+    ['backups', 'backup', can('backup.manage'), () => <Backups />, 'bare'],
+    ['auditTab', 'history', can('audit.view'), () => <Audit />],
+    ['accountTab', 'user', true, () => <Account />, 'bare'],
   ];
-  const tabs = all.filter(([, show]) => show);
-  const [chosen, setChosen] = useState<TextKey | null>(null);
-  const [key, , render] = tabs.find(([k]) => k === chosen) ?? tabs[0];
+  const tabs = all.filter(([, , show]) => show);
+  const [chosen, setChosen] = useState<TextKey | null>(start);
+  const [key, icon, , render, bare] = tabs.find(([k]) => k === chosen) ?? tabs[0];
   return (
-    <Paper sx={{ p: 2 }}>
-      <Tabs value={key} onChange={(_, v: TextKey) => setChosen(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
-        {tabs.map(([k]) => <Tab key={k} value={k} label={t(k)} />)}
-      </Tabs>
-      {render()}
-    </Paper>
+    <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: phone ? 'minmax(0, 1fr)' : '210px minmax(0, 1fr)', alignItems: 'start' }}>
+      <Paper variant="outlined" sx={{ borderRadius: '12px', overflow: 'hidden' }}>
+        <Tabs value={key} orientation={phone ? 'horizontal' : 'vertical'} onChange={(_, v: TextKey) => setChosen(v)} variant="scrollable" allowScrollButtonsMobile>
+          {tabs.map(([k, name]) => <Tab key={k} value={k} label={t(k)} icon={<Icon name={name} fontSize="small" />} iconPosition="start" sx={{ minHeight: 48, justifyContent: 'flex-start' }} />)}
+        </Tabs>
+      </Paper>
+      {bare ? <Box sx={{ minWidth: 0 }}>{render()}</Box> : <Section title={t(key)} icon={icon}>{render()}</Section>}
+    </Box>
   );
 }

@@ -1,0 +1,189 @@
+// The design system in the real app: theme, languages, widths, keyboard, honest dashboard. Saves the screenshots.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { api, arg, nav, onFailure, open, owner, quit, root, settingsTab, setup, shots, signIn, signOut, target } from './lib.mjs';
+
+const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'garment-ui-'));
+const dir = path.join(shots, 'ui');
+fs.mkdirSync(dir, { recursive: true });
+// Two halves that can run side by side: --part look, --part widths. Without it both run.
+const part = arg('part');
+let count = 0;
+const ok = (name) => { count++; console.log(`PASS ${name}`); };
+const external = [];
+let app, page, cdp;
+async function launch() {
+  ({ app, page } = await open(target(undefined, dataRoot)));
+  page.on('request', (r) => !/^(app|data|blob):/.test(r.url()) && external.push(r.url()));
+  cdp = await page.context().newCDPSession(page);
+}
+const size = async (width, height, scale = 1) => {
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+  await page.waitForFunction((w) => window.innerWidth === w, width);
+};
+const shot = async (name) => { await page.waitForTimeout(350); await page.screenshot({ path: path.join(dir, `${name}.png`) }); };
+const noOverflow = async (where) => {
+  const extra = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert(extra <= 0, `${where} is ${extra}px too wide`);
+};
+const background = () => page.evaluate(() => window.getComputedStyle(document.body).backgroundColor);
+const theme = async (name) => {
+  await settingsTab(page, 'My account');
+  await page.getByRole('button', { name, exact: true }).click();
+};
+try {
+  await launch();
+  await size(1366, 768);
+  await noOverflow('setup');
+  await shot('setup-light');
+  await setup(page);
+  assert.deepEqual(await page.getByTestId('kpi').allTextContents(), ['0Products', '0Categories', '0Brands', '0Archived products']);
+  await page.getByRole('button', { name: 'Import from CSV' }).click();
+  await page.getByTestId('csv-file').setInputFiles(path.join(root, 'samples/dummy-products.csv'));
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByText('Import finished').waitFor();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await nav(page, 'Home');
+  await page.getByTestId('kpi').filter({ hasText: '10Products' }).waitFor();
+  const text = await page.locator('main').innerText();
+  assert(!/₹|profit|sales today|outstanding/i.test(text), 'dashboard shows figures that do not exist yet');
+  await shot('home-light');
+  ok('dashboard counts are the real catalog; no invented figures');
+
+  const items = (await api(page, 'GET', '/products')).body.items;
+  const photo = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 300; c.height = 300;
+    const g = c.getContext('2d'); g.fillStyle = '#7fa8c9'; g.fillRect(0, 0, 300, 300); g.fillStyle = '#fff'; g.fillRect(90, 60, 120, 190); g.fillRect(50, 60, 200, 50);
+    return c.toDataURL('image/jpeg');
+  });
+  assert.equal((await api(page, 'PUT', `/products/${items[1].id}/photo`, { photo })).status, 200);
+  if (part !== 'widths') {
+  await nav(page, 'Products');
+  await page.getByTestId('product').nth(9).waitFor();
+  await page.getByTestId('thumb').first().waitFor();
+  assert.equal(await page.getByTestId('thumb').count(), 1);
+  await shot('products-table-light');
+  await page.getByRole('button', { name: 'Picture view' }).click();
+  await page.getByTestId('product').nth(9).waitFor();
+  await shot('products-grid-light');
+  await page.getByLabel('Search').fill('no such thing');
+  await page.getByText('No product matches this search').waitFor();
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await page.getByTestId('product').nth(9).waitFor();
+  ok('table and picture view, one real photo and neutral placeholders, empty result can be cleared');
+
+  await page.getByRole('button', { name: items[1].name }).click();
+  await page.getByRole('button', { name: 'Size × colour prices' }).click();
+  await page.getByTestId('matrix').getByRole('button').first().click();
+  await page.getByRole('dialog').getByText('Price history').waitFor();
+  await shot('variant-light');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Size × colour prices' }).click();
+  await shot('product-detail-light');
+  ok('size × colour matrix opens the variant');
+
+  const light = await background();
+  await theme('Dark');
+  const dark = await background();
+  assert.notEqual(light, dark);
+  await quit(app);
+  await launch();
+  await size(1366, 768);
+  assert.equal(await background(), dark);
+  await shot('login-dark');
+  await signIn(page);
+  await page.getByTestId('shop-name').waitFor();
+  await shot('home-dark');
+  await nav(page, 'Products');
+  await page.getByTestId('product').nth(9).waitFor();
+  await shot('products-grid-dark');
+  await page.getByRole('button', { name: 'Table view' }).click();
+  await shot('products-table-dark');
+  await theme('System');
+  for (const [scheme, colour] of [['dark', dark], ['light', light]]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForFunction((c) => window.getComputedStyle(document.body).backgroundColor === c, colour);
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await theme('Light');
+  ok('Light, Dark and System work; the choice survives a restart');
+
+  await page.getByRole('button', { name: 'Narrow the menu' }).click();
+  await nav(page, 'Products').catch(() => {});
+  await page.getByRole('navigation').getByRole('button', { name: 'Home' }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.getByTestId('product').first().waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT');
+  await shot('products-narrow-menu');
+  await page.getByRole('button', { name: 'Widen the menu' }).click();
+  ok('menu narrows and works with the keyboard; the search box is ready for a scanner');
+
+  }
+  const tabs = ['Shop', 'Users', 'Permissions', 'Privacy', 'Devices', 'Backups', 'Activity log', 'My account'];
+  async function tour(label) {
+    const hindi = label.includes('hi');
+    const word = (en, hi) => (hindi ? hi : en);
+    await nav(page, word('Home', 'होम'));
+    await page.getByTestId('shop-name').waitFor();
+    await noOverflow(`home ${label}`);
+    await shot(`home-${label}`);
+    await nav(page, word('Products', 'प्रोडक्ट'));
+    await page.getByTestId('product').nth(9).waitFor();
+    await noOverflow(`products ${label}`);
+    await shot(`products-${label}`);
+    await page.getByRole('button', { name: items[1].name }).click();
+    await page.getByTestId('variant').first().waitFor();
+    await noOverflow(`product ${label}`);
+    await shot(`product-${label}`);
+    await page.getByRole('button', { name: word('Edit', 'बदलें'), exact: true }).first().click();
+    await page.getByRole('dialog').waitFor();
+    await noOverflow(`variant ${label}`);
+    await page.getByRole('dialog').getByRole('button', { name: word('Close', 'बंद करें'), exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await nav(page, word('Technical test', 'तकनीकी जाँच'));
+    await noOverflow(`test ${label}`);
+    await nav(page, word('Settings', 'सेटिंग'));
+    for (const [i, tab] of tabs.entries()) {
+      await page.getByRole('tab').nth(i).click();
+      if (!hindi) await page.getByRole('tab', { name: tab, exact: true, selected: true }).waitFor();
+      await page.waitForTimeout(60);
+      await noOverflow(`settings ${tab} ${label}`);
+    }
+  }
+  if (part !== 'look') {
+  for (const [w, h, scale] of [[1366, 768, 1], [1920, 1080, 1], [1093, 614, 1.25]]) { await size(w, h, scale); await tour(`${w}`); }
+  await size(360, 740); await tour('phone-360');
+  await size(430, 932); await tour('phone-430');
+  await theme('Dark');
+  await page.getByRole('button', { name: 'हिंदी' }).click();
+  await size(390, 844);
+  await tour('phone-390-hi-dark');
+  await size(1366, 768);
+  await tour('1366-hi-dark');
+  ok('no sideways scrolling at 360, 390, 430, 1093 (125 %), 1366 and 1920 px, in English and Hindi');
+
+  await page.getByRole('button', { name: 'English' }).click();
+  }
+  await signOut(page);
+  await size(360, 740);
+  await noOverflow('login 360');
+  await shot('login-phone-dark');
+  await page.getByLabel('Password').fill(owner.password);
+  await page.getByRole('button', { name: 'Show what is typed' }).click();
+  assert.equal(await page.getByLabel('Password').getAttribute('type'), 'text');
+  await page.getByLabel('User name').fill(owner.username);
+  await page.getByLabel('Password').press('Enter');
+  await page.getByTestId('shop-name').waitFor();
+  ok('sign-in: typed password can be shown, Enter submits');
+  assert.deepEqual(external, []);
+  ok('nothing was loaded from outside the app');
+  console.log(`UI ALL PASS (${count})`);
+} catch (e) {
+  await onFailure(page, dataRoot, e);
+} finally {
+  if (app) await quit(app).catch(() => {});
+  fs.rmSync(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}

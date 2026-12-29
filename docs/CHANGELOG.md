@@ -23,6 +23,11 @@ Consolidated first persistent development package; code and hardware tests not s
 Earlier versions are historical chat decisions, not claimed to be existing saved releases. This baseline adds explicit conservative implementation decisions (read-only offline mobile mode, PIN grants, transaction and recovery rules) to make the project executable. Future revisions must preserve this document in history and record changes with user authorization.
 
 ## Application releases
+### v0.2.1 — 2026-12-29 — M02.1 (local, unpublished)
+F33: central theme with Light, Dark and System; new shell with icon menu, store name, connection state and account menu; phone layout with bottom bar and cards; dashboard with real counts only; product table, picture view, photos and size × colour matrix; reworked sign-in, setup, recovery, settings, backups, pairing and test screens. No screen or permission was removed.
+Fixes for M02: search key of corrected names (migration 5), atomic activity log for photos, barcode removal and corrected names, variant limit in CSV import.
+Known issues: unsigned installer, unencrypted backups, physical tests not run. Results: PROJECT_STATUS.md. Screenshots: `docs/screenshots/v0.2.1/`.
+
 ### v0.2.0 — 2026-12-29 — M02 (local, unpublished)
 F03 F04 F05 F11: products with photo, categories, brands and archive; size and colour variants with their own SKU; MRP, default price, lowest price and expected cost with a permanent price history; shop barcodes and mapped company barcodes; search and scan lookup; CSV import; correcting list names; permissions `catalog.manage` and `price.manage`. Migration 4. F30 F32: GitHub workflow that builds the installer, and a completed lock file.
 Known issues: unsigned installer, unencrypted backups, no stock yet, physical tests not run. Results: PROJECT_STATUS.md.

@@ -128,3 +128,17 @@ test('power loss in the middle of the swap is recovered at next start', async ()
   fs.renameSync(store.dbFile, `${store.dbFile}.previous`);
   expect(names(await open(dir))).toEqual(['safe']);
 });
+
+test('migration 5 repairs search keys of names corrected in v0.2.0', async () => {
+  const dir = tempDir();
+  const old = await open(dir, migrations.slice(0, 4));
+  const put = old.db.prepare('INSERT INTO catalog_terms (id, kind, name, name_key) VALUES (?, ?, ?, ?)');
+  put.run('a', 'brand', 'Shirts', 'shrits');
+  put.run('b', 'brand', 'शर्ट', 'शरट');
+  put.run('c', 'brand', 'École', 'école');
+  put.run('d', 'size', 'XL', 'xxl');
+  put.run('e', 'size', 'xl', 'xl');
+  old.close();
+  const store = await open(dir);
+  expect(store.db.prepare('SELECT name_key FROM catalog_terms ORDER BY id').pluck().all()).toEqual(['shirts', 'शर्ट', 'école', 'xxl', 'xl']);
+});
