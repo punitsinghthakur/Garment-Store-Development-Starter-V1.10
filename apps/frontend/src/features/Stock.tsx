@@ -111,16 +111,21 @@ function ReceiptEditor({ online, onClose }: { online: boolean; onClose(): void }
               </Stack>
             </Stack>
           </Box>)}
-          <Stack direction="row" sx={{ justifyContent:'space-between', alignItems:'center' }}>
-            <Typography>{t('purchaseTotal')}</Typography><Typography variant="h2" data-testid="purchase-total">{formatRupees(total)}</Typography>
-          </Stack>
           {!parsed.success && <Typography variant="body2" color="text.secondary">{t('purchaseInvalid')}</Typography>}
         </Stack>
       </Box>
     </DialogContent>
-    <DialogActions sx={{ flexWrap:'wrap' }}>
-      <Button onClick={onClose} disabled={confirm.isPending}>{t('cancel')}</Button>
-      <Button type="submit" form="receipt-form" variant="contained" disabled={!online || !parsed.success || confirm.isPending}>{t('confirmPurchase')}</Button>
+    <DialogActions sx={{ px:2, py:1.5, borderTop:1, borderColor:'divider' }}>
+      <Stack direction={{xs:'column',sm:'row'}} spacing={1.5} sx={{ width:'100%', alignItems:{xs:'stretch',sm:'center'} }}>
+        <Stack direction="row" spacing={1} sx={{ flex:1, justifyContent:'space-between', alignItems:'center', minWidth:0 }}>
+          <Typography color="text.secondary">{t('purchaseTotal')}</Typography>
+          <Typography variant="h2" data-testid="purchase-total" sx={{fontVariantNumeric:'tabular-nums',overflowWrap:'anywhere'}}>{formatRupees(total)}</Typography>
+        </Stack>
+        <Stack direction="row" spacing={1} sx={{justifyContent:'flex-end'}}>
+          <Button onClick={onClose} disabled={confirm.isPending}>{t('cancel')}</Button>
+          <Button type="submit" form="receipt-form" variant="contained" disabled={!online || !parsed.success || confirm.isPending}>{t('confirmPurchase')}</Button>
+        </Stack>
+      </Stack>
     </DialogActions>
   </Dialog>;
 }

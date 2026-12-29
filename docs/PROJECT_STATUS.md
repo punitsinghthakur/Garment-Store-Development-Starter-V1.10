@@ -9,7 +9,8 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] Direct receipt code: existing active supplier and variant, accepted whole-piece quantity, final unit invoice cost, original invoice number/date, immutable purchase snapshots, batch provenance, atomic stock/balance/movement and balanced gross inventory/payable posting; search and permission-safe stock view.
 - [x] Retry with same request returns existing receipt; changed payload or duplicate normalized invoice per supplier is rejected. Conservative duplicate invoice restriction includes subsequent years until authorized review is implemented.
 - [x] UI: Stock navigation, Inventory and admin-only Purchase tabs, searchable inputs, receipt history/detail, responsive layout. No profit tab or dealer/cost in stock payload.
-- [ ] CI, screenshots and Windows installer: pending verification for this code commit. Native device and real external printer/manual PC checks remain Not Run.
+- First CI run 52576104265: 63/63 unit/integration tests, lint and typecheck passed; actual purchase E2E passed. Desktop receipt total needed a fixed confirmation footer after reviewing screenshots; corrected and added mobile receipt draft/cancel screenshot test. Revalidate latest code commit.
+- [ ] Final CI, screenshots and Windows installer: pending verification for latest code commit. Native device and real external printer/manual PC checks remain Not Run.
 - Scope limit: direct fully accepted invoice only. Enter final actual amount per piece; all amount posted to inventory and supplier payable (no ITC assessment, GST split, freight, discount, bonus, attachment, payments or PO). No production compliance claim. F07, remaining F08/F09/F19/F22, adjustment/returns, daily alerts, full journal and weighted-average sale costing are future work. Do not use for real store accounting before completion and review.
 
 ## Previous trial — M03/F06 (alpha.1)

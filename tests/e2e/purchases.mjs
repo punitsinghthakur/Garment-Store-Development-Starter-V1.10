@@ -62,6 +62,23 @@ try {
   await page.getByTestId('purchase-card').waitFor();
   await page.waitForFunction(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth,undefined,{timeout:5000});
   await shot('purchase-history-phone-width');
-  console.log('PASS direct purchase receipt, total, inventory update, detail and 390px layout');
+  await page.getByRole('button',{name:'New receipt'}).click();
+  await page.getByLabel('Select dealer').fill('Trial');
+  await page.getByRole('option',{name:'Trial Dealer',exact:true}).click();
+  await page.getByLabel('Supplier invoice number').fill('MOBILE-DRAFT-002');
+  await page.getByLabel('Invoice date').fill('2025-01-01');
+  await page.getByLabel('Find product / SKU / barcode').fill('UI-L');
+  await page.getByRole('option',{name:/UI-L/}).click();
+  await page.getByTestId('purchase-line').getByLabel('Accepted quantity').fill('2');
+  await page.getByTestId('purchase-line').getByLabel('Final cost per piece (₹)').fill('500');
+  assert.match(await page.getByTestId('purchase-total').innerText(),/1,000/);
+  const totalBox=await page.getByTestId('purchase-total').boundingBox();
+  assert(totalBox && totalBox.y >= 0 && totalBox.y+totalBox.height <= 844);
+  await page.waitForFunction(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth,undefined,{timeout:5000});
+  await shot('receipt-editor-phone-width');
+  await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  assert.equal(await page.getByTestId('purchase-card').count(),1);
+  console.log('PASS direct purchase receipt, total, inventory update, detail, mobile-width receipt draft and cancellation');
 } catch(e) { await onFailure(page,dataRoot,e); }
 finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }

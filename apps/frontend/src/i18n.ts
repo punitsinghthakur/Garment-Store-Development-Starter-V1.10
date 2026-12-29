@@ -284,7 +284,7 @@ const text = {
   stock: ["Stock","स्टॉक"],
   stockBalance: ["Inventory","इन्वेंट्री"],
   purchases: ["Purchases","खरीद"],
-  stockSearch: ["Search product, SKU, size, colour or barcode","प्रोडक्ट, SKU, साइज़, रंग या बारकोड खोजें"],
+  stockSearch: ["Search product, SKU or barcode","प्रोडक्ट, SKU या बारकोड खोजें"],
   stockEmpty: ["No matching variants. Add products in the catalog first.","कोई वेरिएंट नहीं मिला। पहले कैटलॉग में प्रोडक्ट जोड़ें।"],
   availableStock: ["Available","उपलब्ध"],
   newPurchase: ["New receipt","नई खरीद"],
