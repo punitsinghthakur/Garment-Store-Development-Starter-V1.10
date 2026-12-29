@@ -24,7 +24,7 @@ Earlier versions are historical chat decisions, not claimed to be existing saved
 
 ## Application releases
 ### v0.3.0-alpha.1 — 2026-12-29 — M03 mobile trial (unpublished)
-F06 partial: admin/owner dealer master, contact and GST/PAN, credit terms/limit, searchable list, archive/restore, validation, audit, migration 6; shared responsive UI with Hindi/English. Integration tests and Electron UI screenshots workflow added. Real payment, purchase, ledger, return, and barcode PIN reveal remain future work. CI/build results pending; physical device tests Not Run. No old branch modified.
+F06 partial: admin/owner dealer master, contact and GST/PAN, credit terms/limit, searchable list, archive/restore, validation, audit, migration 6; shared responsive UI with Hindi/English. Integration tests and Electron UI screenshots workflow added. Real payment, purchase, ledger, return, and barcode PIN reveal remain future work. First CI found a Typography type mismatch and resize assertion; fixed both. Commit 097def5e48cb passed all 6 CI jobs, 60 tests and Windows installer build. Four screenshots: `docs/screenshots/v0.3.0-alpha.1/`. Actual install and physical device tests Not Run. No old branch modified.
 
 ### v0.2.1 — 2026-12-29 — M02.1 (local, unpublished)
 F33: central theme with Light, Dark and System; new shell with icon menu, store name, connection state and account menu; phone layout with bottom bar and cards; dashboard with real counts only; product table, picture view, photos and size × colour matrix; reworked sign-in, setup, recovery, settings, backups, pairing and test screens. No screen or permission was removed.

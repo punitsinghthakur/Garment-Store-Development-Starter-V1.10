@@ -8,8 +8,10 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 ## Current trial — M03/F06
 - [x] Dealer master fields, server authorization (owner/admin + purchase permission), migration 6, validation, search, archive/restore, audit and shared UI code.
 - [x] Add integration and Electron desktop/phone-width tests and screenshot artifact workflow.
-- [ ] Verify actual Actions results on latest trial commit and review screenshots before calling this slice accepted.
-- First run 52543062267: 60/60 tests and lint passed; typecheck failed on Typography prop and dealer E2E failed on resize overflow assertion. Corrected styling and wait for responsive shell; rerun required.
+- [x] Trial code commit 097def5e48cb3646cb5d3f42788e5c5dbc9a3562: CI run [52543474521](https://github.com/punitsinghthakur/Garment-Store-Development-Starter-V1.10/actions/runs/52543474521) success; 6/6 jobs (verify, desktop, access, catalog, UI, dealers). 60/60 tests, typecheck and lint passed. Dealer E2E created, searched and edited actual records in Electron, verified 390px no-overflow. Four actual screenshots inspected and retained in `docs/screenshots/v0.3.0-alpha.1/`. UI artifact 18154751228.
+- [x] Windows installer run [52543474484](https://github.com/punitsinghthakur/Garment-Store-Development-Starter-V1.10/actions/runs/52543474484) success; artifact 18154406659 (110,303,748 bytes), `GarmentStorePOC-Setup-0.3.0-alpha.1-x64.exe`, SHA256 `65da5ecdce94652915d50df313b2bd8f913f824ef141f57f0a14265217863b45`. Unsigned build, not a distribution release. No actual installation performed on the user's PC.
+- Trial review: mobile development → GitHub branch → real Windows runner tests → screenshots → packaged EXE demonstrated; proceed on owner approval. Evidence-only commit intentionally skips duplicate CI.
+- First run 52543062267: 60/60 tests and lint passed; typecheck failed on Typography prop and dealer E2E failed on resize overflow assertion. Corrected styling and wait for responsive shell; rerun successful as above.
 - [ ] Install and test on real Windows PC: Not Run. Native Android build, LAN device, camera, thermal printer: Not Run.
 - [ ] Remaining F06: bank/UPI/docs, product/purchase mapping, rate history; purchase/balance/payment/return milestones not implemented. Barcode dealer reveal separately requires PIN (future feature); no supplier data is added to scan response.
 
