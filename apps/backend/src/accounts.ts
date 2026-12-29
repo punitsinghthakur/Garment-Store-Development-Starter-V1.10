@@ -110,7 +110,7 @@ export class AccountService {
   }
   async setup({ store, owner }: z.infer<typeof setupSchema>): Promise<RecoveryCodeResult> {
     if (!this.setupNeeded) throw new ConflictException('This store is already set up');
-    checkLogo(store.logo);
+    checkPicture(store.logo);
     const [password, pin] = await Promise.all([hashSecret(owner.password), hashSecret(owner.pin)]);
     const recovery = newRecoveryCode();
     this.db.transaction(() => {
@@ -139,7 +139,7 @@ export class AccountService {
     return { ...row, gstRegistered: !!row.gstRegistered };
   }
   updateProfile(profile: StoreProfileInput, version: number, actor: string): StoreProfile {
-    checkLogo(profile.logo);
+    checkPicture(profile.logo);
     const before = this.profile();
     const r = this.db
       .prepare(
@@ -443,9 +443,9 @@ export function canSeeProfit(settings: ProfitSettings, surface: ProfitSurface, r
   );
 }
 
-function checkLogo(logo: string) {
+export function checkPicture(logo: string) {
   if (!logo) return;
   const bytes = Buffer.from(logo.slice(logo.indexOf(',') + 1), 'base64');
   const magic = logo.startsWith('data:image/png') ? '89504e470d0a1a0a' : 'ffd8ff';
-  if (!bytes.toString('hex', 0, 8).startsWith(magic)) throw new BadRequestException('The logo is not a valid picture');
+  if (!bytes.toString('hex', 0, 8).startsWith(magic)) throw new BadRequestException('This is not a valid picture');
 }

@@ -104,3 +104,4 @@ export const shortFingerprint = (hex: string) =>
   (hex.slice(0, 20).match(/.{4}/g) ?? []).join('-').toUpperCase();
 
 export * from './access';
+export * from './catalog';

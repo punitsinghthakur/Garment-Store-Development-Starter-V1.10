@@ -41,7 +41,7 @@ export function Samples({ online }: { online: boolean }) {
     onSettled: refresh,
   });
   const find = useMutation({
-    mutationFn: (value: string) => platform.request('GET', `/barcodes/${encodeURIComponent(value.trim())}`) as Promise<SampleRecord>,
+    mutationFn: (value: string) => platform.request('GET', `/samples/by-code/${encodeURIComponent(value.trim())}`) as Promise<SampleRecord>,
   });
   const edited = (set: (v: string) => void) => (e: { target: { value: string } }) => {
     requestId.current = crypto.randomUUID();

@@ -27,7 +27,7 @@ export function useSignIn(path: '/setup' | '/auth/login' | '/auth/recover') {
     },
   });
 }
-export function useSave<T>(method: 'POST' | 'PUT' | 'PATCH', path: (v: T) => string, body: (v: T) => unknown = (v) => v) {
+export function useSave<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: (v: T) => string, body: (v: T) => unknown = (v) => v) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (v: T) => platform.request(method, path(v), body(v)),

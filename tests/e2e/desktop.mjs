@@ -30,10 +30,11 @@ const live = () => page.getByTestId('link').filter({ hasText: 'Live' }).waitFor(
 
 let { app, page, ms } = await launch();
 try {
-  ok('app starts its own server and shows the setup screen', `${ms} ms`);
-  await setup(page);
+  ok('app starts its own server and shows its first screen', `${ms} ms`);
+  // An upgraded shop is already set up.
+  await (arg('expect') ? signIn(page) : setup(page));
   await live();
-  ok('setup signs the owner in');
+  ok(arg('expect') ? 'owner signs in with the old password' : 'setup signs the owner in');
   await nav(page, 'Technical test');
   if (arg('expect')) {
     await page.getByTestId('sample').filter({ hasText: arg('expect') }).waitFor();
@@ -100,10 +101,17 @@ try {
   assert.equal((await api(page, 'GET', '/samples')).body.length, backup.sampleCount);
   ok('restore through the UI asks for the password and ends all sessions');
 
+  const price = { sku: '', barcode: '', mrpPaise: 99900, pricePaise: 79900, floorPaise: null };
+  const product = { name: 'Shirt', category: '', subcategory: '', brand: '', gender: '', fabric: '', design: '', season: '', unit: 'pcs', hsn: '' };
+  const made = await api(page, 'POST', '/products', { requestId: crypto.randomUUID(), product, variants: [{ size: 'L', color: 'Blue', ...price }] });
+  const [variant] = made.body.variants;
+  assert.equal((await api(page, 'GET', `/barcodes/${variant.barcodes[0].code}`)).body.variantId, variant.id);
+  ok('product saves and its shop barcode finds the variant');
+
   const times = [];
   for (let i = 0; i < 50; i++) {
     const t = performance.now();
-    assert.equal((await api(page, 'GET', `/barcodes/${code}`)).status, 200);
+    assert.equal((await api(page, 'GET', `/samples/by-code/${code}`)).status, 200);
     times.push(performance.now() - t);
   }
   times.sort((a, b) => a - b);

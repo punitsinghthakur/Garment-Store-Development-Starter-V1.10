@@ -1,13 +1,13 @@
+import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
+import { inject } from 'vitest';
+import type { Role } from '@garment/contracts';
 import { startBackend } from '../apps/backend/src/app';
+import { TOKEN, owner, shop } from './fixtures';
 import { onCleanup, pinned, tempDir, type Reply } from './helpers';
 
-export const owner = { username: 'malik', displayName: 'Owner', password: 'dukaan-2026', pin: '4826' };
-export const shop = {
-  name: 'Test Vastra', address: 'Main Road', phone: '98765 43210', email: '', gstRegistered: false, gstin: '',
-  businessType: 'retail', fyStartMonth: 4, language: 'hi', invoicePrefix: 'TV', receiptPrinter: '', logo: '',
-};
-export const TOKEN = 'desktop-token';
+export { TOKEN, owner, shop };
 const freePort = () =>
   new Promise<number>((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => {
@@ -18,6 +18,10 @@ const freePort = () =>
 
 /** Starts a real server. Unless `fresh`, the shop is set up and the owner is signed in. */
 export async function start(dir = tempDir(), fresh = false) {
+  const template = inject('template');
+  const copied = !fresh && fs.readdirSync(dir).length === 0;
+  if (copied) fs.cpSync(template.dir, dir, { recursive: true });
+  else if (fresh) fs.copyFileSync(path.join(template.dir, 'tls-identity.json'), path.join(dir, 'tls-identity.json'));
   const lanPort = await freePort();
   const backend = await startBackend({ dataDir: dir, desktopToken: TOKEN, lanPort, lanAddresses: () => ['127.0.0.1'] });
   let closed = false;
@@ -37,11 +41,15 @@ export async function start(dir = tempDir(), fresh = false) {
   };
   const login = async (username: string, password: string) =>
     (await desktop('POST', '/auth/login', { username, password })).body.token as string;
-  if (!fresh) {
-    const done = await desktop('POST', '/setup', { store: shop, owner });
-    session = done.status === 201 ? done.body.token : await login(owner.username, owner.password);
-  }
+  if (!fresh) session = copied ? template.session : await login(owner.username, owner.password);
   return { ...backend, close, desktop, login, lanPort, session };
+}
+/** A signed-in user with this role. */
+export async function addUser(b: Backend, role: Role, password = 'password-123') {
+  const r = await b.desktop('POST', '/users', { username: role, displayName: role, password, role });
+  const session = await b.login(role, password);
+  const as = (method: string, route: string, body?: unknown) => b.desktop(method, route, body, TOKEN, session);
+  return { id: r.body.id as string, as };
 }
 export type Backend = Awaited<ReturnType<typeof start>>;
 

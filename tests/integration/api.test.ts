@@ -23,8 +23,8 @@ test('retried save returns the same record; reused id with other data is refused
   expect((await b.desktop('POST', '/samples', { ...sample, quantity: 9 })).status).toBe(409);
   expect((await b.desktop('GET', '/samples')).body).toHaveLength(1);
   const { code } = replies[0].body;
-  expect((await b.desktop('GET', `/barcodes/${code}`)).body.name).toBe('Kurta');
-  expect((await b.desktop('GET', '/barcodes/NOPE')).status).toBe(404);
+  expect((await b.desktop('GET', `/samples/by-code/${code}`)).body.name).toBe('Kurta');
+  expect((await b.desktop('GET', '/samples/by-code/NOPE')).status).toBe(404);
 });
 
 test('LAN is off by default and its setting survives a restart', async () => {

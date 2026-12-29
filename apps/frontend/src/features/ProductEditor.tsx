@@ -1,0 +1,306 @@
+import {
+  Alert, Autocomplete, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell,
+  TableContainer, TableHead, TableRow, TextField, Typography,
+} from '@mui/material';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import {
+  GENDERS, MAX_VARIANTS, barcodeSchema, formatRupees, parseRupees, priceSchema, productSchema, rupeesInput,
+  type PriceChange, type Product, type ProductInput, type TermKind, type Variant, type VariantInput,
+} from '@garment/contracts';
+import { useError, useT, type TextKey } from '../i18n';
+import { platform } from '../platform';
+import { useSave, useSession } from '../session';
+import { useTerms } from './Products';
+
+const blank: ProductInput = {
+  name: '', category: '', subcategory: '', brand: '', gender: '', fabric: '', design: '', season: '', unit: 'pcs', hsn: '',
+};
+const problems = (p: ProductInput) => {
+  const r = productSchema.safeParse(p);
+  return new Set(r.success ? [] : r.error.issues.map((i) => String(i.path[0])));
+};
+
+function ProductFields({ value, onChange, disabled }: { value: ProductInput; onChange(v: ProductInput): void; disabled: boolean }) {
+  const t = useT();
+  const terms = useTerms().data ?? [];
+  const bad = problems(value);
+  const set = (change: Partial<ProductInput>) => onChange({ ...value, ...change });
+  const field = (key: 'name' | 'fabric' | 'design' | 'season' | 'unit' | 'hsn', label: TextKey, required = false) => (
+    <TextField fullWidth required={required} disabled={disabled} label={t(label)} value={value[key]} error={value[key] !== '' && bad.has(key)} onChange={(e) => set({ [key]: e.target.value })} />
+  );
+  const parent = terms.find((c) => c.kind === 'category' && !c.parentId && c.name.toLowerCase() === value.category.trim().toLowerCase());
+  const pick = (key: 'category' | 'subcategory' | 'brand', options: string[]) => (
+    <Autocomplete freeSolo fullWidth disabled={disabled} options={options} inputValue={value[key]} onInputChange={(_, v) => set({ [key]: v })}
+      renderInput={(params) => <TextField {...params} label={t(key)} error={bad.has(key)} />} />
+  );
+  const names = (kind: TermKind, parentId: string | null = null) => terms.filter((x) => x.kind === kind && x.parentId === parentId).map((x) => x.name);
+  const row = { direction: { xs: 'column', sm: 'row' }, spacing: 2 } as const;
+  return (
+    <Stack spacing={2}>
+      {field('name', 'productName', true)}
+      <Stack {...row}>{pick('category', names('category'))}{pick('subcategory', parent ? names('category', parent.id) : [])}{pick('brand', names('brand'))}</Stack>
+      <Stack {...row}>
+        <TextField select fullWidth disabled={disabled} label={t('gender')} value={value.gender} onChange={(e) => set({ gender: e.target.value as ProductInput['gender'] })}>
+          {GENDERS.map((g) => <MenuItem key={g} value={g}>{g ? t(g) : '–'}</MenuItem>)}
+        </TextField>
+        {field('fabric', 'fabric')}{field('design', 'design')}
+      </Stack>
+      <Stack {...row}>{field('season', 'season')}{field('unit', 'unit', true)}{field('hsn', 'hsn')}</Stack>
+    </Stack>
+  );
+}
+
+interface PriceText { mrp: string; price: string; floor: string; cost: string }
+const optional = (s: string) => (s.trim() ? parseRupees(s) : null);
+/** Null while the typed amounts do not form a valid price. */
+function readPrice(p: PriceText, reason = '') {
+  const mrpPaise = parseRupees(p.mrp);
+  if ((p.floor.trim() && optional(p.floor) === null) || (p.cost.trim() && optional(p.cost) === null)) return null;
+  const r = priceSchema.safeParse({ mrpPaise, pricePaise: p.price.trim() ? parseRupees(p.price) : mrpPaise, floorPaise: optional(p.floor), costPaise: optional(p.cost), reason });
+  return r.success ? r.data : null;
+}
+function PriceFields({ value, onChange }: { value: PriceText; onChange(v: PriceText): void }) {
+  const t = useT();
+  const { permissions } = useSession();
+  const invalid = value.mrp.trim() !== '' && !readPrice(value);
+  const field = (key: keyof PriceText) => (
+    <TextField fullWidth label={t(key)} required={key === 'mrp'} value={value[key]} error={invalid} slotProps={{ htmlInput: { inputMode: 'decimal' } }} onChange={(e) => onChange({ ...value, [key]: e.target.value })} />
+  );
+  return (
+    <Stack spacing={1}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>{field('mrp')}{field('price')}{field('floor')}{permissions.includes('cost.view') && field('cost')}</Stack>
+      <Typography variant="body2" color={invalid ? 'error' : 'text.secondary'}>{t('priceHint')}</Typography>
+    </Stack>
+  );
+}
+
+/** Choose sizes and colours; every combination becomes a variant with the same starting price. */
+function VariantBuilder({ existing, onChange }: { existing: Variant[]; onChange(v: VariantInput[] | null): void }) {
+  const t = useT();
+  const terms = useTerms().data ?? [];
+  const { permissions } = useSession();
+  const [sizes, setSizes] = useState<string[]>([]);
+  const [colors, setColors] = useState<string[]>([]);
+  const [price, setPrice] = useState<PriceText>({ mrp: '', price: '', floor: '', cost: '' });
+  const id = (size: string, color: string) => `${size}\u0000${color}`.toLowerCase();
+  const have = new Set(existing.map((v) => id(v.size, v.color)));
+  const combine = (ss: string[], cs: string[]) =>
+    (ss.length ? ss : ['']).flatMap((size) => (cs.length ? cs : ['']).map((color) => ({ size, color }))).filter((v) => !have.has(id(v.size, v.color)));
+  const report = (ss: string[], cs: string[], p: PriceText) => {
+    const read = readPrice(p);
+    const rows = combine(ss, cs);
+    if (!read || rows.length === 0 || rows.length + existing.length > MAX_VARIANTS) return onChange(null);
+    const { reason: _r, costPaise, ...prices } = read;
+    onChange(rows.map((v) => ({ ...v, sku: '', barcode: '', ...prices, ...(permissions.includes('cost.view') ? { costPaise } : {}) })));
+  };
+  const clean = (list: string[]) => [...new Map(list.map((s) => s.trim().replace(/\s+/g, ' ').slice(0, 30)).filter(Boolean).map((s) => [s.toLowerCase(), s])).values()];
+  const pick = (kind: 'size' | 'color', value: string[], set: (v: string[]) => void) => (
+    <Autocomplete multiple freeSolo autoSelect fullWidth options={terms.filter((x) => x.kind === kind).map((x) => x.name)} value={value}
+      onChange={(_, v) => { const next = clean(v); set(next); report(kind === 'size' ? next : sizes, kind === 'color' ? next : colors, price); }}
+      renderInput={(params) => <TextField {...params} label={t(kind === 'size' ? 'sizes' : 'colors')} helperText={t('enterHint')} />} />
+  );
+  const rows = combine(sizes, colors);
+  return (
+    <Stack spacing={2}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>{pick('size', sizes, setSizes)}{pick('color', colors, setColors)}</Stack>
+      <PriceFields value={price} onChange={(p) => { setPrice(p); report(sizes, colors, p); }} />
+      <Typography data-testid="new-variants">{t('willCreate')}: {rows.length}{rows.length > 0 && rows.length <= 30 && (sizes.length > 0 || colors.length > 0) && ` (${rows.map((v) => [v.color, v.size].filter(Boolean).join(' ')).join(', ')})`}</Typography>
+    </Stack>
+  );
+}
+
+export function NewProduct({ online, onClose }: { online: boolean; onClose(id?: string): void }) {
+  const t = useT();
+  const showError = useError();
+  const [product, setProduct] = useState(blank);
+  const [variants, setVariants] = useState<VariantInput[] | null>(null);
+  // Kept while the form is open, so pressing Save again after a lost answer cannot make a second product.
+  const requestId = useRef<string>(crypto.randomUUID());
+  const save = useSave<object>('POST', () => '/products');
+  return (
+    <Paper sx={{ p: 2 }}>
+      <Stack spacing={2}>
+        <Typography variant="h6" component="h2">{t('addProduct')}</Typography>
+        <ProductFields value={product} onChange={setProduct} disabled={false} />
+        <Typography variant="h6" component="h3">{t('variants')}</Typography>
+        <VariantBuilder existing={[]} onChange={setVariants} />
+        {save.error && <Alert severity="error">{showError(save.error)}</Alert>}
+        <Stack direction="row" spacing={1}>
+          <Button variant="contained" disabled={!online || !variants || problems(product).size > 0 || save.isPending}
+            onClick={() => save.mutate({ requestId: requestId.current, product, variants }, { onSuccess: (p) => onClose((p as Product).id) })}>{t('save')}</Button>
+          <Button onClick={() => onClose()}>{t('cancel')}</Button>
+        </Stack>
+      </Stack>
+    </Paper>
+  );
+}
+
+/** Shrinks a picked photo to at most 800 px and about 100 KB, on this device. */
+async function shrink(file: File): Promise<string> {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 800 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(image, 0, 0, canvas.width, canvas.height);
+  for (let quality = 0.8; ; quality -= 0.1) {
+    const data = canvas.toDataURL('image/jpeg', quality);
+    if (data.length <= 135_000 || quality < 0.2) return data;
+  }
+}
+
+export function ProductView({ id, online, scanned, onClose }: { id: string; online: boolean; scanned?: string; onClose(): void }) {
+  const t = useT();
+  const showError = useError();
+  const { permissions } = useSession();
+  const canEdit = permissions.includes('catalog.manage');
+  const query = useQuery({ queryKey: ['product', id], queryFn: () => platform.request('GET', `/products/${id}`) as Promise<Product> });
+  const photo = useQuery({ queryKey: ['photo', id], enabled: !!query.data?.hasPhoto, queryFn: () => platform.request('GET', `/products/${id}/photo`) as Promise<{ photo: string }> });
+  // The version is taken when editing starts, so someone else's change in between is not overwritten.
+  const [draft, setDraft] = useState<{ version: number; product: ProductInput } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<VariantInput[] | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const save = useSave<object>('PUT', () => `/products/${id}`);
+  const add = useSave<object>('POST', () => `/products/${id}/variants`);
+  const setPhoto = useSave<string>('PUT', () => `/products/${id}/photo`, (p) => ({ photo: p }));
+  const choose = useMutation({ mutationFn: async (file: File) => setPhoto.mutateAsync(await shrink(file)) });
+  if (query.error) return <Alert severity="error" action={<Button onClick={onClose}>{t('back')}</Button>}>{showError(query.error)}</Alert>;
+  const p = query.data;
+  if (!p) return null;
+  const { id: _i, active, version, hasPhoto, variants, ...saved } = p;
+  const product = draft?.product ?? saved;
+  const store = (change: object) => save.mutate({ version: draft?.version ?? version, product, active, ...change }, { onSettled: () => setDraft(null) });
+  const error = save.error ?? add.error ?? setPhoto.error ?? choose.error;
+  const selected = variants.find((v) => v.id === editing);
+  return (
+    <Paper sx={{ p: 2 }}>
+      <Stack spacing={2}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Button onClick={onClose}>← {t('back')}</Button>
+          <Typography variant="h6" component="h2" sx={{ flex: 1 }}>{p.name}</Typography>
+          {!active && <Chip color="warning" label={t('notForSale')} />}
+        </Stack>
+        {error && <Alert severity="error">{showError(error)}</Alert>}
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+          {hasPhoto && photo.data?.photo && <img src={photo.data.photo} alt={p.name} style={{ maxHeight: 160, maxWidth: 220 }} />}
+          {canEdit && (
+            <Button component="label" variant="outlined" disabled={!online || setPhoto.isPending}>
+              {t('photo')}
+              <input hidden type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) choose.mutate(f); }} />
+            </Button>
+          )}
+          {canEdit && hasPhoto && <Button color="error" disabled={!online} onClick={() => setPhoto.mutate('')}>{t('removePhoto')}</Button>}
+        </Stack>
+        <ProductFields value={product} disabled={!canEdit} onChange={(v) => setDraft({ version: draft?.version ?? version, product: v })} />
+        {canEdit && (
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" disabled={!online || !draft || problems(product).size > 0 || save.isPending} onClick={() => store({})}>{t('save')}</Button>
+            <Button color={active ? 'error' : 'primary'} disabled={!online || !!draft || save.isPending} onClick={() => store({ active: !active })}>{t(active ? 'archive' : 'unarchive')}</Button>
+          </Stack>
+        )}
+        <Typography variant="h6" component="h3">{t('variants')}</Typography>
+        <TableContainer>
+          <Table size="small">
+            <TableHead><TableRow><TableCell>{t('color')}</TableCell><TableCell>{t('size')}</TableCell><TableCell>SKU</TableCell><TableCell>{t('barcodes')}</TableCell><TableCell align="right">{t('mrp')}</TableCell><TableCell align="right">{t('price')}</TableCell><TableCell /></TableRow></TableHead>
+            <TableBody>
+              {variants.map((v) => (
+                <TableRow key={v.id} data-testid="variant" selected={v.id === scanned} sx={v.active ? {} : { opacity: 0.5 }}>
+                  <TableCell>{v.color || '–'}</TableCell><TableCell>{v.size || '–'}</TableCell><TableCell>{v.sku}</TableCell>
+                  <TableCell>{v.barcodes.map((b) => <div key={b.code}>{b.code}</div>)}</TableCell>
+                  <TableCell align="right">{formatRupees(v.mrpPaise)}</TableCell><TableCell align="right">{formatRupees(v.pricePaise)}</TableCell>
+                  <TableCell>{(canEdit || permissions.includes('price.manage')) && <Button size="small" disabled={!online} onClick={() => setEditing(v.id)}>{t('edit')}</Button>}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        {canEdit && !adding && <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}>{t('addVariants')}</Button>}
+        {adding && (
+          <Stack spacing={2}>
+            <VariantBuilder existing={variants} onChange={setAdded} />
+            <Stack direction="row" spacing={1}>
+              <Button variant="contained" disabled={!online || !added || add.isPending} onClick={() => add.mutate({ variants: added }, { onSuccess: () => { setAdding(false); setAdded(null); } })}>{t('add')}</Button>
+              <Button onClick={() => setAdding(false)}>{t('cancel')}</Button>
+            </Stack>
+          </Stack>
+        )}
+      </Stack>
+      {/* A new version means new prices: start again from them instead of saving over someone else's change. */}
+      {selected && <VariantDialog key={`${selected.id}:${selected.version}`} variant={selected} onClose={() => setEditing(null)} />}
+    </Paper>
+  );
+}
+
+function VariantDialog({ variant: v, onClose }: { variant: Variant; onClose(): void }) {
+  const t = useT();
+  const showError = useError();
+  const { permissions } = useSession();
+  const canPrice = permissions.includes('price.manage');
+  const canEdit = permissions.includes('catalog.manage');
+  const [sku, setSku] = useState(v.sku);
+  const [code, setCode] = useState('');
+  const [reason, setReason] = useState('');
+  const [price, setPrice] = useState<PriceText>({ mrp: rupeesInput(v.mrpPaise), price: rupeesInput(v.pricePaise), floor: rupeesInput(v.floorPaise), cost: rupeesInput(v.costPaise) });
+  const history = useQuery({ queryKey: ['price-history', v.id], enabled: canPrice, queryFn: () => platform.request('GET', `/variants/${v.id}/price-history`) as Promise<PriceChange[]> });
+  const update = useSave<object>('PUT', () => `/variants/${v.id}`);
+  const setPrices = useSave<object>('PUT', () => `/variants/${v.id}/price`);
+  const addCode = useSave<string>('POST', () => `/variants/${v.id}/barcodes`, (c) => ({ code: c }));
+  const removeCode = useSave<string>('DELETE', (c) => `/barcodes/${encodeURIComponent(c)}`, () => undefined);
+  const read = readPrice(price, reason);
+  const error = update.error ?? setPrices.error ?? addCode.error ?? removeCode.error;
+  function savePrice() {
+    const { costPaise, ...rest } = read!;
+    setPrices.mutate({ version: v.version, price: permissions.includes('cost.view') ? { ...rest, costPaise } : rest }, { onSuccess: () => setReason('') });
+  }
+  return (
+    <Dialog open fullWidth maxWidth="md" onClose={onClose}>
+      <DialogTitle>{[v.color, v.size].filter(Boolean).join(' / ') || v.sku}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          {error && <Alert severity="error">{showError(error)}</Alert>}
+          {canEdit && (
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <TextField size="small" label="SKU" value={sku} onChange={(e) => setSku(e.target.value)} />
+              <Button disabled={!sku.trim() || sku === v.sku || update.isPending} onClick={() => update.mutate({ version: v.version, sku, active: v.active })}>{t('save')}</Button>
+              <Typography>{t('active')}</Typography>
+              <Switch checked={v.active} disabled={update.isPending} slotProps={{ input: { 'aria-label': t('active') } }} onChange={(_, active) => update.mutate({ version: v.version, sku: v.sku, active })} />
+            </Stack>
+          )}
+          <Typography variant="subtitle1">{t('barcodes')}</Typography>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+            {v.barcodes.map((b) => <Chip key={b.code} label={b.code} color={b.kind === 'internal' ? 'primary' : 'default'} onDelete={canEdit && b.kind === 'manufacturer' ? () => removeCode.mutate(b.code) : undefined} />)}
+          </Stack>
+          {canEdit && (
+            <Stack direction="row" spacing={1} component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); addCode.mutate(code, { onSuccess: () => setCode('') }); }}>
+              <TextField size="small" label={t('addBarcode')} value={code} onChange={(e) => setCode(e.target.value)} />
+              <Button type="submit" disabled={!barcodeSchema.safeParse(code).success || addCode.isPending}>{t('add')}</Button>
+            </Stack>
+          )}
+          {canPrice && (
+            <>
+              <Typography variant="subtitle1">{t('changePrice')}</Typography>
+              <Typography variant="body2" color="text.secondary">{t('priceNote')}</Typography>
+              <PriceFields value={price} onChange={setPrice} />
+              <TextField size="small" label={t('reason')} value={reason} onChange={(e) => setReason(e.target.value)} />
+              <Button sx={{ alignSelf: 'flex-start' }} variant="contained" disabled={!read || setPrices.isPending} onClick={savePrice}>{t('changePrice')}</Button>
+              <Typography variant="subtitle1">{t('history')}</Typography>
+              <Table size="small">
+                <TableBody>
+                  {history.data?.map((h) => (
+                    <TableRow key={h.at} data-testid="price-change"><TableCell>{new Date(h.at).toLocaleString()}</TableCell><TableCell>{h.actor}</TableCell><TableCell>MRP {formatRupees(h.mrpPaise)}</TableCell><TableCell>{formatRupees(h.pricePaise)}</TableCell><TableCell>{h.reason}</TableCell></TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions><Button onClick={onClose}>{t('close')}</Button></DialogActions>
+    </Dialog>
+  );
+}

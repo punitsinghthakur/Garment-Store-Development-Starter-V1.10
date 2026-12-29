@@ -5,13 +5,15 @@ export type Role = (typeof ROLES)[number];
 /** Dealer trace and PIN are for these roles only and cannot be granted to others. */
 export const isAdministrator = (role: Role) => role === 'owner' || role === 'admin';
 
-/** Default grants are seeded by migration 3; a new permission needs a migration too. */
+/** Default grants are seeded by migrations 3 and 4; a new permission needs a migration too. */
 export const PERMISSIONS = [
   'store.manage',
   'users.manage',
   'audit.view',
   'devices.manage',
   'backup.manage',
+  'catalog.manage',
+  'price.manage',
   'sales.bill',
   'stock.view',
   'stock.manage',

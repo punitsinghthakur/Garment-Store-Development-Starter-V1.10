@@ -119,4 +119,86 @@ BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 CREATE TRIGGER audit_logs_no_delete BEFORE DELETE ON audit_logs
 BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;`,
   },
+  {
+    version: 4,
+    name: 'catalog',
+    sql: `
+INSERT OR IGNORE INTO role_permissions VALUES
+  ('admin', 'catalog.manage'), ('admin', 'price.manage'), ('manager', 'catalog.manage'), ('manager', 'price.manage');
+CREATE TABLE sequences (name TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
+INSERT INTO sequences VALUES ('variant', 0);
+CREATE TABLE catalog_terms (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('category','brand','size','color')),
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  parent_id TEXT REFERENCES catalog_terms(id),
+  sort INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE UNIQUE INDEX catalog_terms_name ON catalog_terms(kind, name_key, coalesce(parent_id, ''));
+CREATE TABLE products (
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  category_id TEXT REFERENCES catalog_terms(id),
+  subcategory_id TEXT REFERENCES catalog_terms(id),
+  brand_id TEXT REFERENCES catalog_terms(id),
+  gender TEXT NOT NULL,
+  fabric TEXT NOT NULL,
+  design TEXT NOT NULL,
+  season TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  hsn TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX products_list ON products(active, name_key);
+CREATE INDEX products_name ON products(name_key);
+CREATE TABLE product_photos (
+  product_id TEXT PRIMARY KEY REFERENCES products(id),
+  data TEXT NOT NULL
+) STRICT;
+CREATE TABLE variants (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id),
+  size_id TEXT REFERENCES catalog_terms(id),
+  color_id TEXT REFERENCES catalog_terms(id),
+  sku TEXT NOT NULL UNIQUE,
+  mrp_paise INTEGER NOT NULL CHECK (mrp_paise > 0),
+  price_paise INTEGER NOT NULL CHECK (price_paise > 0 AND price_paise <= mrp_paise),
+  floor_paise INTEGER CHECK (floor_paise BETWEEN 0 AND price_paise),
+  cost_paise INTEGER CHECK (cost_paise >= 0),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX variants_combination ON variants(product_id, coalesce(size_id, ''), coalesce(color_id, ''));
+CREATE TABLE barcodes (
+  code TEXT PRIMARY KEY,
+  variant_id TEXT NOT NULL REFERENCES variants(id),
+  kind TEXT NOT NULL CHECK (kind IN ('internal','manufacturer')),
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX barcodes_variant ON barcodes(variant_id);
+CREATE TABLE price_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  variant_id TEXT NOT NULL REFERENCES variants(id),
+  at TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  mrp_paise INTEGER NOT NULL,
+  price_paise INTEGER NOT NULL,
+  floor_paise INTEGER,
+  cost_paise INTEGER,
+  reason TEXT NOT NULL
+) STRICT;
+CREATE INDEX price_history_variant ON price_history(variant_id, id);
+CREATE TRIGGER price_history_no_update BEFORE UPDATE ON price_history
+BEGIN SELECT RAISE(ABORT, 'price history is append-only'); END;
+CREATE TRIGGER price_history_no_delete BEFORE DELETE ON price_history
+BEGIN SELECT RAISE(ABORT, 'price history is append-only'); END;`,
+  },
 ];

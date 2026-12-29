@@ -35,6 +35,17 @@ import type { TLSSocket } from 'node:tls';
 import type { z } from 'zod';
 import {
   DEFAULT_LAN_PORT,
+  addBarcodeSchema,
+  addVariantsSchema,
+  createProductSchema,
+  importCommitSchema,
+  importSchema,
+  photoSchema,
+  productQuerySchema,
+  renameTermSchema,
+  updatePriceSchema,
+  updateProductSchema,
+  updateVariantSchema,
   changePasswordSchema,
   createUserSchema,
   loginSchema,
@@ -59,15 +70,18 @@ import {
   type Status,
 } from '@garment/contracts';
 import { AccountService } from './accounts';
+import { CatalogService, type Viewer } from './catalog';
 import { LanServer, loadIdentity } from './lan';
 import { PairingService, PrintService, SampleService } from './services';
 import { Store } from './store';
 
 type Access = 'public' | 'device' | 'desktop';
 const Allow = (access: Access) => SetMetadata('access', access);
-/** 'anyone': no sign-in. 'signed-in': any user. 'owner': owner only. Otherwise the named permission. */
-type Need = 'anyone' | 'signed-in' | 'owner' | Permission;
-const Needs = (need: Need) => SetMetadata('need', need);
+/** 'anyone': no sign-in. 'signed-in': any user. 'owner': owner only. Otherwise any one of the named permissions. */
+type Need = 'anyone' | 'signed-in' | 'owner' | Permission[];
+const Needs = (...need: ['anyone' | 'signed-in' | 'owner'] | Permission[]) =>
+  SetMetadata('need', need[0] === 'anyone' || need[0] === 'signed-in' || need[0] === 'owner' ? need[0] : need);
+const READ_CATALOG: Permission[] = ['sales.bill', 'stock.view', 'catalog.manage', 'price.manage'];
 /** `channel` is this PC or one paired phone; `user` is the person signed in on it. */
 type Req = IncomingMessage & { channel: string; user: UserInfo; actor: string; sessionToken: string };
 const isLan = (req: IncomingMessage) => (req.socket as TLSSocket).encrypted === true;
@@ -125,7 +139,8 @@ class AccessGuard implements CanActivate {
     if (need === 'anyone') return true;
     if (!user) throw new HttpException({ message: 'Please sign in', code: 'SIGN_IN' }, 401);
     if (need === 'signed-in' || user.role === 'owner') return true;
-    if (need === 'owner' || !this.accounts.permissionsOf(user.role).includes(need)) {
+    const granted = this.accounts.permissionsOf(user.role);
+    if (need === 'owner' || !need.some((p) => granted.includes(p))) {
       throw new ForbiddenException('You do not have permission for this');
     }
     return true;
@@ -141,7 +156,83 @@ class ApiController {
     @Inject(PairingService) private readonly pairing: PairingService,
     @Inject(LanServer) private readonly lan: LanServer,
     @Inject(AccountService) private readonly accounts: AccountService,
+    @Inject(CatalogService) private readonly catalog: CatalogService,
   ) {}
+  private viewer(req: Req): Viewer {
+    const granted = this.accounts.permissionsOf(req.user.role);
+    return { actor: req.actor, can: (p) => granted.includes(p) };
+  }
+
+  @Allow('device') @Needs(...READ_CATALOG) @Get('terms')
+  terms() {
+    return this.catalog.terms();
+  }
+  @Allow('device') @Needs('catalog.manage') @Patch('terms/:id')
+  renameTerm(@Param('id') id: string, @Body(new Zod(renameTermSchema)) b: z.infer<typeof renameTermSchema>, @Req() req: Req) {
+    this.catalog.renameTerm(id, b.name, req.actor);
+    return { ok: true };
+  }
+  @Allow('device') @Needs(...READ_CATALOG) @Get('products')
+  products(@Query(new Zod(productQuerySchema)) q: z.infer<typeof productQuerySchema>) {
+    return this.catalog.search(q);
+  }
+  @Allow('device') @Needs(...READ_CATALOG) @Get('products/:id')
+  product(@Param('id') id: string, @Req() req: Req) {
+    return this.catalog.product(id, this.viewer(req));
+  }
+  @Allow('device') @Needs(...READ_CATALOG) @Get('products/:id/photo')
+  photo(@Param('id') id: string) {
+    return { photo: this.catalog.photo(id) };
+  }
+  @Allow('device') @Needs('catalog.manage') @Post('products')
+  createProduct(@Body(new Zod(createProductSchema)) b: z.infer<typeof createProductSchema>, @Req() req: Req) {
+    return this.catalog.create(b, this.viewer(req));
+  }
+  @Allow('device') @Needs('catalog.manage') @Put('products/:id')
+  updateProduct(@Param('id') id: string, @Body(new Zod(updateProductSchema)) b: z.infer<typeof updateProductSchema>, @Req() req: Req) {
+    return this.catalog.update(id, b, this.viewer(req));
+  }
+  @Allow('device') @Needs('catalog.manage') @Put('products/:id/photo')
+  setPhoto(@Param('id') id: string, @Body(new Zod(photoSchema)) b: z.infer<typeof photoSchema>, @Req() req: Req) {
+    this.catalog.setPhoto(id, b.photo, this.viewer(req));
+    return { ok: true };
+  }
+  @Allow('device') @Needs('catalog.manage') @Post('products/:id/variants')
+  addVariants(@Param('id') id: string, @Body(new Zod(addVariantsSchema)) b: z.infer<typeof addVariantsSchema>, @Req() req: Req) {
+    return this.catalog.addVariants(id, b.variants, this.viewer(req));
+  }
+  @Allow('device') @Needs('catalog.manage') @Put('variants/:id')
+  updateVariant(@Param('id') id: string, @Body(new Zod(updateVariantSchema)) b: z.infer<typeof updateVariantSchema>, @Req() req: Req) {
+    return this.catalog.updateVariant(id, b, this.viewer(req));
+  }
+  @Allow('device') @Needs('price.manage') @Put('variants/:id/price')
+  updatePrice(@Param('id') id: string, @Body(new Zod(updatePriceSchema)) b: z.infer<typeof updatePriceSchema>, @Req() req: Req) {
+    return this.catalog.updatePrice(id, b.version, b.price, this.viewer(req));
+  }
+  @Allow('device') @Needs('price.manage') @Get('variants/:id/price-history')
+  priceHistory(@Param('id') id: string, @Req() req: Req) {
+    return this.catalog.priceHistory(id, this.viewer(req));
+  }
+  @Allow('device') @Needs('catalog.manage') @Post('variants/:id/barcodes')
+  addBarcode(@Param('id') id: string, @Body(new Zod(addBarcodeSchema)) b: z.infer<typeof addBarcodeSchema>, @Req() req: Req) {
+    return this.catalog.addBarcode(id, b.code, this.viewer(req));
+  }
+  @Allow('device') @Needs('catalog.manage') @Delete('barcodes/:code')
+  removeBarcode(@Param('code') code: string, @Req() req: Req) {
+    return this.catalog.removeBarcode(code, this.viewer(req));
+  }
+  @Allow('device') @Needs(...READ_CATALOG) @Get('barcodes/:code')
+  scan(@Param('code') code: string) {
+    return this.catalog.scan(code);
+  }
+  @Needs('catalog.manage') @HttpCode(200) @Post('imports/products/validate')
+  validateImport(@Body(new Zod(importSchema)) b: z.infer<typeof importSchema>, @Req() req: Req) {
+    return this.catalog.importCsv(b.csv, this.viewer(req));
+  }
+  @Needs('catalog.manage') @Post('imports/products/commit')
+  commitImport(@Body(new Zod(importCommitSchema)) b: z.infer<typeof importCommitSchema>, @Req() req: Req) {
+    return this.catalog.importCsv(b.csv, this.viewer(req), b.requestId);
+  }
 
   @Allow('device') @Needs('anyone') @Get('session')
   session(@Req() req: Req) {
@@ -256,7 +347,7 @@ class ApiController {
   createSample(@Body(new Zod(createSampleSchema)) body: z.infer<typeof createSampleSchema>, @Req() req: Req) {
     return this.samples.create(body, req.channel, req.actor);
   }
-  @Allow('device') @Needs('sales.bill') @Get('barcodes/:code')
+  @Allow('device') @Needs('sales.bill') @Get('samples/by-code/:code')
   barcode(@Param('code') code: string) {
     return this.samples.byCode(code);
   }
@@ -421,12 +512,13 @@ export async function startBackend(options: BackendOptions) {
         [PrintService, prints],
         [PairingService, pairing],
         [AccountService, accounts],
+        [CatalogService, new CatalogService(store)],
         [LanServer, lan],
         [DESKTOP_TOKEN, options.desktopToken],
       ]),
       { logger: ['error', 'warn'], abortOnError: false },
     );
-    app.useBodyParser('json', { limit: '600kb' }); // room for the shop logo
+    app.useBodyParser('json', { limit: '3mb' }); // room for a CSV import
     app.setGlobalPrefix('api/v1');
     await app.init();
     handler = app.getHttpAdapter().getInstance() as RequestListener;

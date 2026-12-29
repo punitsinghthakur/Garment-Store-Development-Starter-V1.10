@@ -1,20 +1,13 @@
 import { expect, test } from 'vitest';
 import {
-  PERMISSIONS, PROFIT_SURFACES, ROLES, financialYear, isGstin, storeProfileSchema, type Role,
+  PERMISSIONS, PROFIT_SURFACES, ROLES, financialYear, isGstin, storeProfileSchema,
 } from '@garment/contracts';
 import { AccountService, canSeeProfit } from '../../apps/backend/src/accounts';
 import { Store } from '../../apps/backend/src/store';
 import { onCleanup, pinned, tempDir } from '../helpers';
-import { TOKEN, owner, paired, shop, start, type Backend } from '../server';
+import { TOKEN, addUser, owner, paired, shop, start } from '../server';
 
 const password = 'password-123';
-async function addUser(b: Backend, role: Role) {
-  const r = await b.desktop('POST', '/users', { username: role, displayName: role, password, role });
-  expect(r.status).toBe(201);
-  const session = await b.login(role, password);
-  const as = (method: string, route: string, body?: unknown) => b.desktop(method, route, body, TOKEN, session);
-  return { id: r.body.id as string, as };
-}
 
 test('first run: only setup is possible, once, with real validation', async () => {
   const b = await start(tempDir(), true);

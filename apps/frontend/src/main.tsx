@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { financialYear, type SessionInfo, type Status, type StoreProfile } from '@garment/contracts';
+import { Products } from './features/Products';
 import { Pairing } from './features/Pairing';
 import { Samples } from './features/Samples';
 import { Settings } from './features/Settings';
@@ -15,7 +16,7 @@ import { ApiError, android, platform, userSession } from './platform';
 import { SessionContext, ShowRecoveryCode, useSession } from './session';
 
 const isPhone = platform.kind === 'android';
-type Page = 'home' | 'test' | 'settings';
+type Page = 'home' | 'products' | 'test' | 'settings';
 
 /** Cannot be dismissed by accident: the code is not shown a second time. */
 function RecoveryCodeDialog({ code, onDone }: { code: string; onDone(): void }) {
@@ -72,7 +73,8 @@ function Shell({ onDisconnect }: { onDisconnect(): void }) {
   useEffect(() => {
     if (signedOut) void client.resetQueries({ queryKey: ['session'] });
   }, [signedOut, client]);
-  const pages: Page[] = ['home', ...(permissions.includes('sales.bill') ? (['test'] as const) : []), 'settings'];
+  const catalog = (['sales.bill', 'stock.view', 'catalog.manage', 'price.manage'] as const).some((p) => permissions.includes(p));
+  const pages: Page[] = ['home', ...(catalog ? (['products'] as const) : []), ...(permissions.includes('sales.bill') ? (['test'] as const) : []), 'settings'];
   const current = pages.includes(page) ? page : 'home';
   return (
     <Box sx={{ display: 'flex', pb: narrow ? 8 : 0 }}>
@@ -85,6 +87,7 @@ function Shell({ onDisconnect }: { onDisconnect(): void }) {
         <Chip data-testid="link" sx={{ alignSelf: 'flex-end' }} color={online ? 'success' : status.data ? 'error' : 'default'}
           label={t(online ? 'live' : status.data || isPhone ? 'offline' : 'starting')} />
         {current === 'home' && <Home status={status.data} />}
+        {current === 'products' && <Products online={online} />}
         {current === 'test' && <Samples online={online} />}
         {current === 'settings' && <Settings />}
         {isPhone && <Button color="error" onClick={onDisconnect}>{t('forget')}</Button>}
