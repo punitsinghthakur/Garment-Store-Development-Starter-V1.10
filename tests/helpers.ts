@@ -25,7 +25,7 @@ export interface Reply {
 
 /** Same trust rule as the Android plugin: no CA check, exact certificate pin, checked before sending. */
 export function pinned(
-  o: { port: number; fingerprint: string; token?: string; host?: string },
+  o: { port: number; fingerprint: string; token?: string; session?: string; host?: string },
   method: string,
   route: string,
   body?: unknown,
@@ -41,6 +41,7 @@ export function pinned(
       headers: {
         'content-type': 'application/json',
         ...(o.token ? { authorization: `Bearer ${o.token}` } : {}),
+        ...(o.session ? { 'x-session': o.session } : {}),
       },
     });
     req.on('error', reject);

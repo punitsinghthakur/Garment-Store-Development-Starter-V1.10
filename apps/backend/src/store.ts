@@ -158,7 +158,7 @@ export class Store {
   }
 
   /** Verify a staged copy, back up current data, swap, and roll back if the result will not open. */
-  async restore(name: string): Promise<void> {
+  async restore(name: string, actor = 'desktop'): Promise<void> {
     if (!BACKUP_NAME.test(name)) throw new Error('Invalid backup name');
     const source = path.join(this.backupDir, name);
     const staged = `${this.dbFile}.staged`;
@@ -184,7 +184,8 @@ export class Store {
         this.db
           .prepare('UPDATE paired_devices SET revoked_at = ? WHERE revoked_at IS NULL')
           .run(new Date().toISOString());
-        this.audit('desktop', 'backup.restore', name);
+        this.db.prepare('DELETE FROM sessions').run();
+        this.audit(actor, 'backup.restore', name);
       } catch (error) {
         this.close();
         fs.rmSync(this.dbFile, { force: true });

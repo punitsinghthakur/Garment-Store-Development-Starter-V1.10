@@ -102,3 +102,5 @@ export interface BackupInfo {
 /** Short form that a person compares by eye during manual (non-QR) pairing: 80 bits. */
 export const shortFingerprint = (hex: string) =>
   (hex.slice(0, 20).match(/.{4}/g) ?? []).join('-').toUpperCase();
+
+export * from './access';

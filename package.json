@@ -1,6 +1,6 @@
 {
   "name": "garment-store",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,7 +21,8 @@
     "verify": "node scripts/verify.mjs",
     "start": "npm run build && electron apps/desktop",
     "package": "node scripts/package.mjs",
-    "android:sync": "npm run build && cd apps/frontend && cap sync android"
+    "android:sync": "npm run build && cd apps/frontend && cap sync android",
+    "e2e:access": "node tests/e2e/access.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

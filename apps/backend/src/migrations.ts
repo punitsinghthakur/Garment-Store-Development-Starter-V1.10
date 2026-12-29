@@ -52,4 +52,71 @@ CREATE TABLE audit_logs (
     name: 'print-job-index',
     sql: `CREATE INDEX print_jobs_status ON print_jobs(status, created_at);`,
   },
+  {
+    version: 3,
+    name: 'store-users-access',
+    sql: `
+CREATE TABLE stores (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  address TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT NOT NULL,
+  gst_registered INTEGER NOT NULL CHECK (gst_registered IN (0, 1)),
+  gstin TEXT NOT NULL,
+  business_type TEXT NOT NULL,
+  fy_start_month INTEGER NOT NULL CHECK (fy_start_month BETWEEN 1 AND 12),
+  language TEXT NOT NULL,
+  invoice_prefix TEXT NOT NULL,
+  receipt_printer TEXT NOT NULL,
+  logo TEXT NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'INR' CHECK (currency = 'INR'),
+  timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE users (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES stores(id),
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner','admin','manager','cashier','accountant','staff')),
+  password_hash TEXT NOT NULL,
+  pin_hash TEXT,
+  recovery_hash TEXT,
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE role_permissions (
+  role TEXT NOT NULL CHECK (role IN ('admin','manager','cashier','accountant','staff')),
+  permission TEXT NOT NULL,
+  PRIMARY KEY (role, permission)
+) STRICT, WITHOUT ROWID;
+INSERT INTO role_permissions VALUES
+  ('admin','store.manage'), ('admin','users.manage'), ('admin','audit.view'), ('admin','devices.manage'), ('admin','backup.manage'), ('admin','sales.bill'), ('admin','stock.view'), ('admin','stock.manage'), ('admin','purchases.manage'), ('admin','cost.view'), ('admin','reports.view'), ('admin','accounts.manage'),
+  ('manager','sales.bill'), ('manager','stock.view'), ('manager','stock.manage'), ('manager','purchases.manage'), ('manager','reports.view'),
+  ('cashier','sales.bill'), ('cashier','stock.view'),
+  ('accountant','reports.view'), ('accountant','accounts.manage'),
+  ('staff','stock.view');
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  token_hash TEXT NOT NULL UNIQUE,
+  channel TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE TABLE login_failures (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  locked_until INTEGER NOT NULL
+) STRICT;
+CREATE TRIGGER audit_logs_no_update BEFORE UPDATE ON audit_logs
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+CREATE TRIGGER audit_logs_no_delete BEFORE DELETE ON audit_logs
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;`,
+  },
 ];

@@ -1,55 +1,10 @@
 import http from 'node:http';
-import net from 'node:net';
 import { expect, test } from 'vitest';
-import { startBackend } from '../../apps/backend/src/app';
 import { isPrivateIPv4 } from '../../apps/backend/src/lan';
 import { PairingService } from '../../apps/backend/src/services';
-import { onCleanup, pinned, tempDir, type Reply } from '../helpers';
+import { pinned, tempDir } from '../helpers';
+import { TOKEN, owner, pair, paired, start } from '../server';
 
-const TOKEN = 'desktop-token';
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const s = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as net.AddressInfo;
-      s.close(() => resolve(port));
-    });
-  });
-
-async function start(dir = tempDir()) {
-  const lanPort = await freePort();
-  const backend = await startBackend({ dataDir: dir, desktopToken: TOKEN, lanPort, lanAddresses: () => ['127.0.0.1'] });
-  let closed = false;
-  const close = async () => {
-    if (!closed) await backend.close();
-    closed = true;
-  };
-  onCleanup(close);
-  const desktop = async (method: string, route: string, body?: unknown, token = TOKEN): Promise<Reply> => {
-    const res = await fetch(`http://127.0.0.1:${backend.port}/api/v1${route}`, {
-      method,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { status: res.status, body: await res.json() };
-  };
-  return { ...backend, close, desktop, lanPort };
-}
-type Backend = Awaited<ReturnType<typeof start>>;
-
-async function pair(b: Backend) {
-  await b.desktop('PUT', '/lan', { enabled: true });
-  const qr = (await b.desktop('POST', '/pairing/offer')).body;
-  const link = { port: qr.port as number, fingerprint: qr.fingerprint as string };
-  const ticket = (await pinned(link, 'POST', '/pairing/request', { nonce: qr.nonce, deviceName: 'Phone' })).body;
-  const redeem = () => pinned(link, 'POST', '/pairing/redeem', ticket);
-  return { qr, link, ticket, redeem };
-}
-async function paired(b: Backend) {
-  const p = await pair(b);
-  await b.desktop('POST', `/pairing/${p.ticket.requestId}/approve`);
-  const { token, deviceId } = (await p.redeem()).body;
-  return { ...p, deviceId: deviceId as string, phone: { ...p.link, token: token as string } };
-}
 const sample = { requestId: 'request-0001', name: 'Kurta', quantity: 3 };
 
 test('desktop API: health is minimal, the rest needs the token, input is validated', async () => {
@@ -95,7 +50,9 @@ test('pairing: owner approval, single-use code and token, device limits, revocat
   await b.desktop('POST', `/pairing/${ticket.requestId}/approve`);
   const { token, deviceId } = (await redeem()).body;
   expect((await redeem()).status).toBe(403);
-  const phone = { ...link, token };
+  const device = { ...link, token };
+  const session = (await pinned(device, 'POST', '/auth/login', owner)).body.token;
+  const phone = { ...device, session };
   expect((await pinned(phone, 'POST', '/samples', sample)).body.source).toBe(`device:${deviceId}`);
   expect((await b.desktop('GET', '/samples')).body).toHaveLength(1);
   expect((await pinned(phone, 'GET', '/status')).body).not.toHaveProperty('dataDir');
@@ -137,7 +94,7 @@ test('lost answer: the save committed, and the retry finds it', async () => {
   await new Promise<void>((resolve) => {
     const req = http.request({
       port: b.port, host: '127.0.0.1', path: '/api/v1/samples', method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, 'x-session': b.session },
     });
     req.on('response', (res) => { res.destroy(); resolve(); });
     req.on('error', () => resolve());
@@ -152,8 +109,11 @@ test('restore over the API revokes phones and keeps the server identity', async 
   const { phone, qr } = await paired(b);
   const { name } = (await b.desktop('POST', '/backups')).body;
   await b.desktop('POST', '/samples', sample);
-  expect((await b.desktop('POST', `/backups/${name}/restore`)).status).toBe(201);
-  expect((await b.desktop('GET', '/samples')).body).toEqual([]);
+  expect((await b.desktop('POST', `/backups/${name}/restore`, { currentPassword: 'wrong-one' })).status).toBe(403);
+  expect((await b.desktop('POST', `/backups/${name}/restore`, { currentPassword: owner.password })).status).toBe(201);
+  expect((await b.desktop('GET', '/samples')).status).toBe(401);
+  const again = await b.login(owner.username, owner.password);
+  expect((await b.desktop('GET', '/samples', undefined, TOKEN, again)).body).toEqual([]);
   expect((await pinned(phone, 'GET', '/samples')).status).toBe(401);
   expect((await b.desktop('GET', '/health')).body.serverId).toBe(qr.serverId);
 });

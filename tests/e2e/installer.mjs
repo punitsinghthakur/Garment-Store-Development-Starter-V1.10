@@ -1,4 +1,5 @@
 // Real install → use → upgrade with migration → use → uninstall, for the current Windows user.
+// Upgrades from the previous real release, whose installer must be in artifacts/ (see FROM).
 // Refuses to run if the app or its data folder already exists, so it never touches a real shop.
 import { _electron } from 'playwright';
 import assert from 'node:assert/strict';
@@ -8,6 +9,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'apps/desktop/package.json'))).version;
+const FROM = '0.0.1';
 const setup = (v) => path.join(root, 'artifacts', `v${v}`, `GarmentStorePOC-Setup-${v}-x64.exe`);
 const dataRoot = path.join(process.env.LOCALAPPDATA, 'GarmentStorePOC');
 const seconds = (t) => `${((performance.now() - t) / 1000).toFixed(1)} s`;
@@ -35,7 +37,7 @@ assert(!fs.existsSync(dataRoot), `${dataRoot} already exists; not touching it`);
 let app;
 let found;
 try {
-  found = install('0.0.0-upgradetest');
+  found = install(FROM);
   const env = { ...process.env, GARMENT_NO_DIALOG: '1', PATH: 'C:\\Windows\\System32;C:\\Windows' };
   app = await _electron.launch({ executablePath: found.exe, env, timeout: 60_000 });
   const page = await app.firstWindow();
@@ -48,7 +50,7 @@ try {
     });
     return (await fetch('/api/v1/status')).json();
   });
-  assert.equal(old.schemaVersion, 1);
+  assert.equal(old.schemaVersion, 2);
   assert.equal(old.dataDir, path.join(dataRoot, 'data'));
   const closed = app.waitForEvent('close');
   await app.evaluate(({ app }) => app.quit()).catch(() => {});

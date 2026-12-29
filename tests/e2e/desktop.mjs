@@ -2,35 +2,17 @@
 // Without --exe it runs apps/desktop/dist with the development Electron.
 import { MultiFormatReader, BinaryBitmap, HybridBinarizer, RGBLuminanceSource } from '@zxing/library';
 import { Bonjour } from 'bonjour-service';
-import { _electron } from 'playwright';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
+import { api, arg, nav, onFailure, open, owner, quit, settingsTab, setup, shots, signIn, target as makeTarget } from './lib.mjs';
 
-const root = path.resolve(import.meta.dirname, '../..');
-const arg = (name) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i < 0 ? undefined : (process.argv[i + 1] ?? 'true');
-};
-const exe = arg('exe');
 const dataRoot = arg('data') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'garment-e2e-'));
-const shots = path.join(root, 'test-results');
-fs.mkdirSync(shots, { recursive: true });
-
-const env = {
-  ...process.env,
-  GARMENT_DATA_ROOT: dataRoot,
-  GARMENT_NO_DIALOG: '1',
-  // An installed app must not find Node or npm on PATH.
-  ...(exe ? { PATH: 'C:\\Windows\\System32;C:\\Windows' } : {}),
-};
-delete env.ELECTRON_RUN_AS_NODE;
-const target = exe
-  ? { executablePath: exe, args: [] }
-  : { executablePath: path.join(root, 'node_modules/electron/dist/electron.exe'), args: [path.join(root, 'apps/desktop')] };
+const target = makeTarget(arg('exe'), dataRoot);
+const { env } = target;
 
 const passed = [];
 const ok = (name, detail = '') => {
@@ -40,35 +22,23 @@ const ok = (name, detail = '') => {
 const external = [];
 
 async function launch() {
-  const started = performance.now();
-  const app = await _electron.launch({ ...target, env, timeout: 60_000 });
-  const page = await app.firstWindow();
-  page.on('request', (r) => !/^(app|data|blob):/.test(r.url()) && external.push(r.url()));
-  await page.getByTestId('link').filter({ hasText: /Live|लाइव/ }).waitFor({ timeout: 60_000 });
-  return { app, page, ms: Math.round(performance.now() - started) };
+  const opened = await open(target);
+  opened.page.on('request', (r) => !/^(app|data|blob):/.test(r.url()) && external.push(r.url()));
+  return opened;
 }
-const api = (page, method, route, body) =>
-  page.evaluate(
-    async ([m, r, b]) => {
-      const res = await fetch(`/api/v1${r}`, { method: m, headers: { 'content-type': 'application/json' }, body: b });
-      return { status: res.status, body: await res.json() };
-    },
-    [method, route, body && JSON.stringify(body)],
-  );
-const quit = async (app) => {
-  const closed = app.waitForEvent('close');
-  await app.evaluate(({ app }) => app.quit()).catch(() => {});
-  await closed;
-};
+const live = () => page.getByTestId('link').filter({ hasText: 'Live' }).waitFor({ timeout: 30_000 });
 
 let { app, page, ms } = await launch();
 try {
-  ok('app starts its own server and shows Live', `${ms} ms`);
+  ok('app starts its own server and shows the setup screen', `${ms} ms`);
+  await setup(page);
+  await live();
+  ok('setup signs the owner in');
+  await nav(page, 'Technical test');
   if (arg('expect')) {
     await page.getByTestId('sample').filter({ hasText: arg('expect') }).waitFor();
     ok('data from the earlier version is still there', arg('expect'));
   }
-  if (await page.getByRole('button', { name: 'English' }).count()) await page.getByRole('button', { name: 'English' }).click();
 
   const isolated = await page.evaluate(() => typeof window.require === 'undefined' && typeof window.process === 'undefined');
   assert(isolated);
@@ -108,17 +78,27 @@ try {
   fs.copyFileSync(pdf, path.join(shots, 'receipt.pdf'));
   ok('print fails, retry makes a PDF receipt, no second record');
 
+  await settingsTab(page, 'Backups');
   await page.getByRole('button', { name: 'Back up now' }).click();
   await page.getByRole('button', { name: 'Restore' }).first().waitFor();
   const [backup] = (await api(page, 'GET', '/backups')).body;
   await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'After backup', quantity: 1 });
+  await nav(page, 'Technical test');
   await page.getByTestId('sample').filter({ hasText: 'After backup' }).waitFor();
+  await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Changed elsewhere', quantity: 1 });
+  await page.getByTestId('sample').filter({ hasText: 'Changed elsewhere' }).waitFor();
+  await settingsTab(page, 'Backups');
   ok('screen refreshes by itself after a change elsewhere');
   await page.getByRole('button', { name: 'Restore' }).first().click();
+  await page.getByRole('dialog').getByLabel('Current password').fill(owner.password);
   await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click();
-  await page.getByTestId('sample').filter({ hasText: 'After backup' }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Sign in' }).waitFor();
+  await signIn(page);
+  await nav(page, 'Technical test');
+  await row.waitFor();
+  assert.equal(await page.getByTestId('sample').filter({ hasText: 'After backup' }).count(), 0);
   assert.equal((await api(page, 'GET', '/samples')).body.length, backup.sampleCount);
-  ok('backup and restore through the UI');
+  ok('restore through the UI asks for the password and ends all sessions');
 
   const times = [];
   for (let i = 0; i < 50; i++) {
@@ -145,28 +125,26 @@ try {
   assert(serverPid, 'server process not found');
   process.kill(serverPid);
   await page.getByTestId('link').filter({ hasText: 'Disconnected' }).waitFor({ timeout: 10_000 }).catch(() => {});
-  await page.getByTestId('link').filter({ hasText: 'Live' }).waitFor({ timeout: 30_000 });
+  await live();
   await row.waitFor();
-  ok('server process killed: app restarts it, data intact');
+  ok('server process killed: app restarts it, data and sign-in intact');
 
   if (process.argv.includes('--lan')) await lan();
   await page.screenshot({ path: path.join(shots, 'desktop-en.png'), fullPage: true });
   await page.getByRole('button', { name: 'हिंदी' }).click();
-  await page.setViewportSize({ width: 390, height: 844 }).catch(() => {});
   await page.screenshot({ path: path.join(shots, 'desktop-hi.png'), fullPage: true });
 
   await quit(app);
   ({ app, page } = await launch());
+  await signIn(page);
+  await nav(page, 'Technical test');
   await page.getByTestId('sample').filter({ hasText: 'नीली शर्ट L' }).first().waitFor();
   ok('data survives closing and reopening');
   assert.deepEqual(external, []);
   ok('no request left the app');
   console.log(`ALL PASS (${passed.length})`);
 } catch (e) {
-  await page.screenshot({ path: path.join(shots, 'failure.png'), fullPage: true }).catch(() => {});
-  console.error('FAIL', e);
-  try { console.error(fs.readFileSync(path.join(dataRoot, 'app.log'), 'utf8').slice(-3000)); } catch { /* no log yet */ }
-  process.exitCode = 1;
+  await onFailure(page, dataRoot, e);
 } finally {
   await quit(app).catch(() => {});
   if (!arg('data')) fs.rmSync(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -174,6 +152,7 @@ try {
 
 /** Plays the phone: reads the QR from the screen, then talks to the PC's real LAN address. */
 async function lan() {
+  await settingsTab(page, 'Devices');
   await page.getByLabel('Allow phones on this network').click();
   await page.getByRole('button', { name: 'Connect device' }).click();
   const image = page.getByTestId('pairing-qr');
@@ -203,11 +182,12 @@ async function lan() {
   assert.equal(found.port, qr.port);
   ok('mDNS discovery finds this server');
 
+  let session = '';
   const call = (method, route, body, token) =>
     new Promise((resolve, reject) => {
       const req = https.request({
         host: qr.hosts[0], port: qr.port, method, path: `/api/v1${route}`, agent: false, rejectUnauthorized: false,
-        headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+        headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}`, 'x-session': session }) },
       }, (res) => { let s = ''; res.on('data', (d) => (s += d)).on('end', () => resolve({ status: res.statusCode, body: JSON.parse(s) })); });
       req.on('error', reject);
       req.on('socket', (s) => s.once('secureConnect', () => {
@@ -224,9 +204,12 @@ async function lan() {
     answer = (await call('POST', '/pairing/redeem', ticket)).body;
   } while (answer.state === 'pending');
   assert.equal(answer.state, 'approved');
+  assert.equal((await call('GET', '/samples', undefined, answer.token)).status, 401);
+  session = (await call('POST', '/auth/login', { username: owner.username, password: owner.password }, answer.token)).body.token;
   const saved = await call('POST', '/samples', { requestId: crypto.randomUUID(), name: 'From phone', quantity: 2 }, answer.token);
+  await nav(page, 'Technical test');
   await page.getByTestId('sample').filter({ hasText: 'From phone' }).waitFor();
-  ok('paired client saves over pinned HTTPS and the desktop shows it');
+  ok('paired client signs in, saves over pinned HTTPS and the desktop shows it');
   const printers = (await call('GET', '/printers', undefined, answer.token)).body;
   const job = (await call('POST', '/print-jobs', { requestId: crypto.randomUUID(), sampleId: saved.body.id, printer: printers[0] }, answer.token)).body;
   let state;
@@ -236,6 +219,7 @@ async function lan() {
   } while (state === 'printing' || state === 'queued');
   assert.equal(state, 'accepted');
   ok('print relayed from the paired client to the desktop');
+  await settingsTab(page, 'Devices');
   await page.getByRole('button', { name: 'Remove access' }).first().click();
   await page.getByText('access removed').first().waitFor();
   assert.equal((await call('GET', '/samples', undefined, answer.token)).status, 401);

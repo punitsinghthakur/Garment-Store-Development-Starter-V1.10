@@ -120,6 +120,8 @@ async function handleRequest(request: Request): Promise<Response> {
     const headers: Record<string, string> = { authorization: `Bearer ${desktopToken}` };
     const type = request.headers.get('content-type');
     if (type) headers['content-type'] = type;
+    const userSession = request.headers.get('x-session');
+    if (userSession) headers['x-session'] = userSession;
     const body = request.method === 'GET' ? undefined : await request.arrayBuffer();
     try {
       return await fetch(`http://127.0.0.1:${apiPort}${url.pathname}${url.search}`, {

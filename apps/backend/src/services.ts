@@ -36,7 +36,7 @@ export class SampleService {
     return row;
   }
   /** Same requestId returns the committed record, so a retry never creates a second one. */
-  create(input: CreateSample, source: string): SampleRecord {
+  create(input: CreateSample, source: string, actor = source): SampleRecord {
     return this.store.db.transaction(() => {
       const existing = this.store.db
         .prepare(`${SAMPLE} WHERE request_id = ?`)
@@ -52,7 +52,7 @@ export class SampleService {
       this.store.db
         .prepare('INSERT INTO sample_records VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(id, code, input.requestId, input.name, input.quantity, source, now());
-      this.store.audit(source, 'sample.create', id);
+      this.store.audit(actor, 'sample.create', id);
       this.store.bump();
       return this.get(id);
     })();
@@ -227,12 +227,12 @@ export class PairingService {
       .filter((p) => p.state === 'pending')
       .map(({ id, deviceName, address }) => ({ id, deviceName, address }));
   }
-  decide(id: string, approve: boolean) {
+  decide(id: string, approve: boolean, actor: string) {
     this.prune();
     const p = this.pending.get(id);
     if (!p || p.state !== 'pending') throw new NotFoundException('Pairing request not found');
     p.state = approve ? 'approved' : 'rejected';
-    this.store.audit('desktop', approve ? 'pairing.approve' : 'pairing.reject', p.deviceName);
+    this.store.audit(actor, approve ? 'pairing.approve' : 'pairing.reject', p.deviceName);
     this.store.bump();
   }
   /** Hands the token out exactly once; only its hash is stored. */
@@ -271,12 +271,13 @@ export class PairingService {
       )
       .all() as DeviceInfo[];
   }
-  revoke(id: string) {
+  revoke(id: string, actor: string) {
     const r = this.store.db
       .prepare('UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
       .run(now(), id);
     if (r.changes === 0) throw new NotFoundException('Device not found');
-    this.store.audit('desktop', 'device.revoke', id);
+    this.store.db.prepare('DELETE FROM sessions WHERE channel = ?').run(`device:${id}`);
+    this.store.audit(actor, 'device.revoke', id);
     this.store.bump();
   }
   private prune() {

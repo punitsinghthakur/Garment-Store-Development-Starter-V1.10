@@ -126,7 +126,7 @@ public class LanLinkPlugin extends Plugin {
         }
     }
 
-    private Reply send(String host, int port, String pin, String method, String path, String body, String token)
+    private Reply send(String host, int port, String pin, String method, String path, String body, String token, String session)
         throws Exception {
         requirePrivate(host);
         if (pin == null || !pin.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Missing pin");
@@ -142,6 +142,7 @@ public class LanLinkPlugin extends Plugin {
             c.setUseCaches(false);
             c.setRequestMethod(method);
             if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+            if (token != null && session != null && !session.isEmpty()) c.setRequestProperty("X-Session", session);
             if (body != null) {
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
@@ -196,7 +197,7 @@ public class LanLinkPlugin extends Plugin {
                 }
                 token = saved.getString("token");
             }
-            Reply r = send(host, port, pin, call.getString("method"), call.getString("path"), call.getString("body"), token);
+            Reply r = send(host, port, pin, call.getString("method"), call.getString("path"), call.getString("body"), token, call.getString("session"));
             call.resolve(new JSObject().put("status", r.status).put("body", r.body));
         });
     }
@@ -213,7 +214,7 @@ public class LanLinkPlugin extends Plugin {
             for (int i = 0; i < hosts.length(); i++) {
                 Reply r;
                 try {
-                    r = send(hosts.getString(i), call.getInt("port", 0), pin, "POST", "/api/v1/pairing/redeem", body.toString(), null);
+                    r = send(hosts.getString(i), call.getInt("port", 0), pin, "POST", "/api/v1/pairing/redeem", body.toString(), null, null);
                 } catch (java.io.IOException e) {
                     last = e;
                     continue;

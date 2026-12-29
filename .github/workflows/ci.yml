@@ -1,0 +1,24 @@
+# Runs only when this repository is pushed to GitHub. It publishes nothing.
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [verify, 'e2e', 'e2e:access']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - if: matrix.check != 'verify'
+        run: |
+          npm run setup
+          npm run build
+      - run: npm run ${{ matrix.check }}

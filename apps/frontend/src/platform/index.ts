@@ -9,6 +9,12 @@ export class ApiError extends Error {
     super(message);
   }
 }
+/** Who is signed in. Kept only until the app closes; the server binds it to this device. */
+export const userSession = {
+  get: () => sessionStorage.getItem('session') ?? '',
+  set: (token: string) => sessionStorage.setItem('session', token),
+  clear: () => sessionStorage.removeItem('session'),
+};
 export interface Connection {
   serverId: string;
   hosts: string[];
@@ -38,7 +44,10 @@ const desktop: Platform = {
   async request(method, path, body) {
     const res = await fetch(API_PREFIX + path, {
       method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: {
+        'x-session': userSession.get(),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return unwrap(res.status, await res.text());
@@ -59,6 +68,7 @@ interface LanLinkPlugin {
     path: string;
     body?: string;
     auth: boolean;
+    session: string;
   }): Promise<{ status: number; body: string }>;
   redeem(o: Connection & { requestId: string; secret: string }): Promise<{ state: string }>;
   connection(): Promise<{ connection?: Connection }>;
@@ -78,6 +88,7 @@ async function reach(conn: Connection, method: string, path: string, body?: unkn
       path: API_PREFIX + path,
       body: body === undefined ? undefined : JSON.stringify(body),
       auth,
+      session: auth ? userSession.get() : '',
     });
   let last: unknown;
   for (const host of conn.hosts) {
@@ -131,6 +142,7 @@ export const android = {
   },
   async forget() {
     await lanLink.forget();
+    userSession.clear();
     current = null;
   },
 };

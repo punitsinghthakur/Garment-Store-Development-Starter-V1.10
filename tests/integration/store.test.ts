@@ -14,6 +14,7 @@ async function open(dir: string, m = migrations) {
 }
 const add = (store: Store, name: string) =>
   new SampleService(store).create({ requestId: `request-${name}`, name, quantity: 1 }, 'test');
+const latest = migrations.at(-1)!.version;
 const names = (store: Store) => new SampleService(store).list().map((s) => s.name).sort();
 
 test('record survives closing and reopening', async () => {
@@ -38,7 +39,7 @@ test('upgrade takes a backup first and keeps data', async () => {
   add(old, 'old');
   old.close();
   const store = await open(dir);
-  expect(store.schemaVersion).toBe(2);
+  expect(store.schemaVersion).toBe(latest);
   expect(names(store)).toEqual(['old']);
   expect(store.listBackups()).toMatchObject([{ reason: 'pre-migration', schemaVersion: 1, sampleCount: 1 }]);
 });
@@ -50,11 +51,11 @@ test('failed migration leaves the old version usable', async () => {
   old.close();
   const broken = [
     ...migrations,
-    { version: 3, name: 'broken', sql: 'DELETE FROM sample_records; ALTER TABLE missing ADD COLUMN x TEXT;' },
+    { version: latest + 1, name: 'broken', sql: 'DELETE FROM sample_records; ALTER TABLE missing ADD COLUMN x TEXT;' },
   ];
   await expect(open(dir, broken)).rejects.toThrow(/missing/);
   const again = await open(dir);
-  expect(again.schemaVersion).toBe(2);
+  expect(again.schemaVersion).toBe(latest);
   expect(names(again)).toEqual(['kept']);
 });
 
@@ -86,7 +87,7 @@ test('older-schema backup is migrated on restore', async () => {
   old.close();
   const store = await open(dir);
   await store.restore(backup.name);
-  expect(store.schemaVersion).toBe(2);
+  expect(store.schemaVersion).toBe(latest);
   expect(names(store)).toEqual(['v1']);
 });
 
