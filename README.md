@@ -42,4 +42,8 @@ Needs Node 24.11 or newer (developers only; shopkeepers need nothing). A portabl
 | `npm run e2e:installer` | Tests install, upgrade from the previous release's installer, and uninstall |
 | `npm run android:sync` | Copies the UI into the Android project |
 
+## Getting the installer
+- On this PC: `npm run package`, then open `artifacts/v<version>/`.
+- From GitHub: every push runs the *Windows installer* workflow. Open Actions, choose the run, and download `GarmentStore-Windows-Installer` under Artifacts. It is kept for 7 days.
+
 All generated files, tools and caches stay inside this folder in git-ignored directories.

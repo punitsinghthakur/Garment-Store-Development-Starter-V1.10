@@ -1,0 +1,31 @@
+# Builds the Windows installer on every push. Download it from the run's page, under Artifacts.
+# It creates no release. While the repository is public, anyone signed in to GitHub can download the file.
+name: Windows installer
+on: push
+permissions:
+  contents: read
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run setup
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GarmentStore-Windows-Installer
+          path: |
+            artifacts/v*/*.exe
+            artifacts/v*/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
