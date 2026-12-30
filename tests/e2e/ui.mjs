@@ -166,6 +166,10 @@ try {
     await page.getByTestId('purchase-card').waitFor();
     await noOverflow(`purchases ${label}`);
     await shot(`purchases-${label}`);
+    await page.getByRole('tab').nth(2).click();
+    await page.getByTestId('order-card').waitFor();
+    await noOverflow(`orders ${label}`);
+    await shot(`orders-${label}`);
     await nav(page, word('Dealers', 'डीलर'));
     await page.getByTestId('dealer-card').waitFor();
     await noOverflow(`dealers ${label}`);
@@ -184,6 +188,8 @@ try {
   const profile = { name: 'श्री लक्ष्मी टेक्सटाइल एंड गारमेंट ट्रेडिंग कंपनी', company: 'Sample Wholesale Textiles Private Limited', contactPerson: 'Demo Contact', phone: '9000000000', whatsapp: '', email: '', address: '', gstRegistered: false, gstin: '', pan: '', paymentTermsDays: 30, creditLimitPaise: 50000000 };
   const dealer = (await api(page, 'POST', '/suppliers', { requestId: crypto.randomUUID(), profile })).body;
   const [some] = (await api(page, 'GET', '/inventory')).body.items;
+  assert.equal((await api(page, 'POST', '/purchase-orders', { requestId: crypto.randomUUID(), supplierId: dealer.id,
+    dueDate: '2027-01-01', lines: [{variantId: some.variantId, quantity: 100, unitCostPaise: 45050}] })).status, 201);
   assert.equal((await api(page, 'POST', '/purchases', { requestId: crypto.randomUUID(), supplierId: dealer.id, invoiceNumber: 'SAMPLE/2025-26/000123', invoiceDate: '2025-06-01', lines: [{ variantId: some.variantId, quantity: 24, unitCostPaise: 45050 }] })).status, 201);
   for (const [w, h, scale] of [[1366, 768, 1], [1920, 1080, 1], [1093, 614, 1.25]]) { await size(w, h, scale); await tour(`${w}`); }
   await size(360, 740); await tour('phone-360');

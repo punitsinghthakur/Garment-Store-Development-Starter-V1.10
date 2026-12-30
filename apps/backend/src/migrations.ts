@@ -326,4 +326,23 @@ UPDATE catalog_terms SET sort = CASE
 ALTER TABLE products ADD COLUMN low_stock INTEGER CHECK (low_stock > 0);
 CREATE INDEX purchase_items_variant ON purchase_items(variant_id);`,
   },
+  {
+    version: 10,
+    name: 'purchase-orders',
+    sql: `CREATE TABLE purchase_orders (
+  number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+  store_id TEXT NOT NULL REFERENCES stores(id), supplier_id TEXT NOT NULL REFERENCES suppliers(id),
+  supplier_name TEXT NOT NULL, due_date TEXT NOT NULL, request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','sent','confirmed','cancelled')),
+  UNIQUE(store_id,request_id)
+);
+CREATE TABLE order_items (
+  order_id TEXT NOT NULL REFERENCES purchase_orders(id), variant_id TEXT NOT NULL REFERENCES variants(id),
+  product_name TEXT NOT NULL, sku TEXT NOT NULL, size TEXT NOT NULL, color TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK(quantity>0), unit_cost_paise INTEGER NOT NULL CHECK(unit_cost_paise>0),
+  PRIMARY KEY(order_id,variant_id)
+);
+ALTER TABLE purchases ADD COLUMN order_id TEXT REFERENCES purchase_orders(id);
+CREATE INDEX purchases_order ON purchases(order_id);`,
+  },
 ];

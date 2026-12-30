@@ -70,6 +70,9 @@ test('purchase data stays admin-only; permitted stock reads contain no supplier 
     const stock=await user.as('GET','/inventory');
     expect(stock.status).toBe(200);
     expect(JSON.stringify(stock.body)).not.toMatch(/supplier|invoice|costPaise|batch|Trial Dealer/i);
+    expect((await user.as('GET','/purchase-orders')).status).toBe(403);
+    expect((await user.as('POST','/purchase-orders',{...receipt,dueDate:'2027-01-01'})).status).toBe(403);
+    expect((await user.as('PUT','/purchase-orders/unknown',{state:'sent'})).status).toBe(403);
     expect((await user.as('GET','/purchases')).status).toBe(403);
     expect((await user.as('GET','/purchases/'+made.body.id)).status).toBe(403);
     expect((await user.as('POST','/purchases',receipt)).status).toBe(403);
@@ -109,4 +112,43 @@ test('the product table shows stock and last purchase price; the dealer needs th
   await b.desktop('PUT','/variants/'+second.id,{version:second.version,sku:second.sku,active:false});
   expect((await b.desktop('GET','/variants')).body.total).toBe(1);
   expect((await b.desktop('GET','/variants?status=archived')).body.items).toMatchObject([{sku:'TRIAL-XL',active:false,stock:5}]);
+});
+
+test('T04 order 100, receive 70 then 30 once, reconcile stock and payable', async () => {
+  const b=await start(), {receipt}=await seed(b);
+  const path='/purchase-orders';
+  const line={...receipt.lines[0],quantity:100};
+  const draft={supplierId:receipt.supplierId,requestId:'order-100',dueDate:'2027-01-01',lines:[line]};
+  const order=(await b.desktop('POST',path,draft)).body;
+  expect(order.state).toBe('draft');
+  expect((await b.desktop('POST',path,draft)).body.id).toBe(order.id);
+  expect((await b.desktop('POST',path,{...draft,dueDate:'2027-02-02'})).status).toBe(409);
+  const action=(state:string)=>b.desktop('PUT',path+'/'+order.id,{state});
+  const first={...receipt,orderId:order.id,lines:[{...line,quantity:70}]};
+  expect((await b.desktop('POST','/purchases',first)).status).toBe(409);
+  expect((await action('confirmed')).status).toBe(409);
+  expect((await action('sent')).body.state).toBe('sent');
+  expect((await action('sent')).body.state).toBe('sent');
+  expect((await action('confirmed')).body.state).toBe('confirmed');
+  for(const table of ['stock_movements','inventory_balances','journal_entries'])
+    expect(b.store.db.prepare('SELECT count(*) FROM '+table).pluck().get()).toBe(0);
+  expect((await b.desktop('POST','/purchases',{...first,supplierId:'other'})).status).toBe(409);
+  expect((await b.desktop('POST','/purchases',{...first,lines:[...first.lines,receipt.lines[1]]})).status).toBe(409);
+  const part=await b.desktop('POST','/purchases',first);
+  expect(part.body.orderNumber).toBe(order.number);
+  const read=async()=> (await b.desktop('GET',path+'?q=Trial')).body.items[0];
+  expect(await read()).toMatchObject({state:'partial',lines:[{quantity:100,received:70}]});
+  expect((await action('cancelled')).status).toBe(409);
+  const last={...first,requestId:'order-last',invoiceNumber:'LAST',lines:[{...line,quantity:30}]};
+  expect((await b.desktop('POST','/purchases',{...last,lines:[{...line,quantity:31}]})).status).toBe(409);
+  const results=await Promise.all([last,{...last,requestId:'other-last',invoiceNumber:'OTHER'}].map(r=>b.desktop('POST','/purchases',r)));
+  expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+  expect((await b.desktop('POST','/purchases',first)).body.id).toBe(part.body.id);
+  expect(await read()).toMatchObject({state:'full',lines:[{received:100}]});
+  expect(b.store.db.prepare('SELECT sum(quantity) FROM stock_movements').pluck().get()).toBe(100);
+  expect(b.store.db.prepare('SELECT sum(available_quantity) FROM inventory_balances').pluck().get()).toBe(100);
+  expect(b.store.db.prepare('SELECT sum(debit_paise),sum(credit_paise) FROM journal_lines').raw().get()).toEqual([5000000,5000000]);
+  const other=(await b.desktop('POST',path,{...draft,requestId:'cancel-test'})).body;
+  expect((await b.desktop('PUT',path+'/'+other.id,{state:'cancelled'})).body.state).toBe('cancelled');
+  expect((await b.desktop('POST','/purchases',{...last,orderId:other.id,requestId:'cancelled',invoiceNumber:'VOID'})).status).toBe(409);
 });

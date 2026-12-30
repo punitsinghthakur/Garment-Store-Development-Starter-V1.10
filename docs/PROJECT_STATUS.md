@@ -1,9 +1,18 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M03 in progress (v0.3.0-alpha.4, local branch `m03-purchase-stock`)**: PC review of the mobile trial done, waiting for owner review. Direct supplier receipt, batch and inventory balance, balanced payable journal foundation (F08/F09/F19 partial); no release or completed M03 claim.
+Current milestone: **M03 in progress (v0.3.0-alpha.5, local branch `m03-purchase-stock`)**. Owner approved continuing from alpha.4 into purchase orders on 2026-12-30. Local trial only. Next gate is owner PC review of alpha.5.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Purchase orders and receipts (alpha.5, 2026-12-30)
+- [x] F07/F08/F09/F19, migration 10. Stock → Orders has fixed draft lines, agreed rates and a delivery date. Mark sent records status locally. Confirm before receiving. Cancel only before the first receipt. Partial and full states derive from linked immutable receipt lines. Each receipt needs a different supplier invoice. Actual invoice rates may differ from agreed rates.
+- [x] Node 24 local verify passed lint, typecheck and 72/72 tests in 10 files. T04 subset verified no stock or payable on order, 70 + 30 of 100, rejected wrong dealer, unrelated line, excess and competing final receipt, safe retries, matched balance, movements and journal. Payments still pending.
+- [x] Electron E2E passed purchases including desktop print CSS isolation, dealers, catalog (8), access (9), UI (9). Lint rerun passed after test edits. Reviewed synthetic [partial receipt](screenshots/v0.3.0-alpha.5/order-partial-phone.png), [Hindi draft](screenshots/v0.3.0-alpha.5/orders-phone-390-hi-dark.png) and [completed order](screenshots/v0.3.0-alpha.5/order-full-desktop.png). Width checks covered 360, 390, 430, 1093, 1366 and 1920 px.
+- [x] Windows upgrade.mjs with unpacked alpha.4 → alpha.5 in an isolated temporary shop passed 14 desktop checks and pre-migration backup check. Old sign-in and sample data survived. No external app requests observed. Installed shop unchanged.
+- [x] Unsigned installer artifacts/v0.3.0-alpha.5/GarmentStorePOC-Setup-0.3.0-alpha.5-x64.exe built locally. SHA-256 verified af3d76c3e596b7726206435668b4253e6a6c58d758a5d48dddb58751008b031a.
+- [ ] Not Run on alpha.5: GitHub CI, installer execution, desktop --lan, disconnected router, clean or 4 GB PC, physical Android, paper print, USB scanner and camera.
+- [ ] Owner PC review. Try one order with two deliveries and distinct invoices, check the remaining quantities, linked receipts and print layout. Follow-up work includes order sharing, GST split, discount, freight, bonus, payments and dealer statement.
 
 ## Owner request: product table and sizes (alpha.4, 2026-12-30)
 - [x] Built as described in ADR 0005: product table per variant, garment sizes and categories, GST % and low stock fields, stock and price history, PIN-locked dealer. Migrations 8 and 9.
@@ -12,7 +21,11 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] The setup EXE was run on this PC over the owner's alpha.3 trial shop: backup made, database version 9, 10 products kept. Synthetic products, one dealer and one receipt (DEMO-001) were added there and checked in the installed app.
 - Installer `artifacts/v0.3.0-alpha.4/GarmentStorePOC-Setup-0.3.0-alpha.4-x64.exe` (unsigned), SHA-256 `b10af4a08eff7bc9ca734b838ae0b441a6ee6323cb20ce3b4f4f75abd9e0048f`.
 - Owner decision 2026-12-30: the shop installed on this PC holds test data only, and agents may test in it. Its credentials are not recorded here.
-- [ ] Not Run: GitHub CI for these commits, `e2e -- --lan`, clean PC, 4 GB PC, Android, paper printer, USB scanner, camera.
+- [x] Local review of 83ad99d on 2026-12-30 with Node 24. Lint and typecheck passed, 71/71 tests passed in 10 files. Installer SHA-256 matched the value above. No reinstall.
+- [x] Packaged alpha.4 Windows EXE in win-unpacked, temporary synthetic shop, desktop.mjs --lan passed 19/19. QR and mDNS, pinned HTTPS save, print relay, access removal, port closure and restart persistence passed with a simulated phone. First screen 12.383 s, working set 548 MB on an 8 GB PC.
+- [x] Reviewed existing synthetic screenshots of the [desktop table](screenshots/v0.3.0-alpha.4/products-table-light.png), [Hindi phone layout](screenshots/v0.3.0-alpha.4/products-phone-390-hi-dark.png) and [purchase history](screenshots/v0.3.0-alpha.4/purchase-history-phone-width.png). UI suites were not rerun during this review.
+- [ ] Not Run: GitHub CI for these commits, clean PC, 4 GB PC, Android, paper printer, USB scanner, camera.
+- [x] Owner approved proceeding to F07/T04 on 2026-12-30. Individual manual observations were not supplied.
 - Open: barcode label printing (M06), low stock alerts (M04), GST in bills (F22, accountant review).
 
 ## PC review of the mobile trial (alpha.3, 2026-12-30)

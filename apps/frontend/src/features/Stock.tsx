@@ -1,15 +1,15 @@
 import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Tab, Tabs, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useRef, useState } from 'react';
-import { confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
+import { orderSchema, type OrderPage, type OrderAction, type PurchaseOrder, confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
 import { useT } from '../i18n';
 import { platform } from '../platform';
 import { Empty, ErrorBanner, Icon, Loading, PageHeader, Section, StatusChip } from '../ui';
 
 const query = (q: string, page = 0) => new URLSearchParams({ q, page: String(page) }).toString();
-const label = (v: StockItem) => [v.productName, v.sku, v.size, v.color].filter(Boolean).join(' · ');
+const label = (v: Pick<StockItem,'productName'|'sku'|'size'|'color'>) => [v.productName, v.sku, v.size, v.color].filter(Boolean).join(' · ');
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-type DraftLine = { variant: StockItem; qty: string; cost: string };
+type DraftLine = { variant: Pick<StockItem,'variantId'|'productName'|'sku'|'size'|'color'>; limit?: number; qty: string; cost: string };
 
 function Pager({ page, total, setPage }: { page: number; total: number; setPage(n: number): void }) {
   const t = useT();
@@ -49,27 +49,34 @@ function StockList() {
   </Section>;
 }
 
-function ReceiptEditor({ online, onClose }: { online: boolean; onClose(): void }) {
+function ReceiptEditor({ online, onClose, draft, order, onSaved }: { onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
   const t = useT(), theme = useTheme(), narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const client = useQueryClient();
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [supplierQ, setSupplierQ] = useState(''), [variantQ, setVariantQ] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState(''), [invoiceDate, setInvoiceDate] = useState(today);
-  const [lines, setLines] = useState<DraftLine[]>([]);
+  const [lines, setLines] = useState<DraftLine[]>(() => order?.lines.filter(l => l.quantity > l.received).map(l => ({
+    variant:l, limit:l.quantity-l.received, qty:'', cost:(l.unitCostPaise/100).toFixed(2),
+  })) ?? []);
   const requestId = useRef(crypto.randomUUID());
   const sq = query(useDeferredValue(supplierQ)), vq = query(useDeferredValue(variantQ));
-  const suppliers = useQuery({ queryKey: ['suppliers', sq], queryFn: () => platform.request('GET', '/suppliers?' + sq) as Promise<SupplierPage> });
-  const variants = useQuery({ queryKey: ['inventory', vq], queryFn: () => platform.request('GET', '/inventory?' + vq) as Promise<StockPage> });
-  const parsed = confirmPurchaseSchema.safeParse({ requestId: requestId.current, supplierId: supplier?.id ?? '', invoiceNumber, invoiceDate,
-    lines: lines.map(l => ({ variantId: l.variant.variantId, quantity: l.qty.trim() ? Number(l.qty) : NaN, unitCostPaise: parseRupees(l.cost) })) });
+  const suppliers = useQuery({ enabled: !order, queryKey: ['suppliers', sq], queryFn: () => platform.request('GET', '/suppliers?' + sq) as Promise<SupplierPage> });
+  const variants = useQuery({ enabled: !order, queryKey: ['inventory', vq], queryFn: () => platform.request('GET', '/inventory?' + vq) as Promise<StockPage> });
+  const fields = { requestId: requestId.current, supplierId: order?.supplierId ?? supplier?.id ?? '',
+    lines: lines.map(l => ({ variantId: l.variant.variantId, quantity: l.qty.trim() ? Number(l.qty) : NaN, unitCostPaise: parseRupees(l.cost) })) };
+  const parsed = draft ? orderSchema.safeParse({...fields,dueDate:invoiceDate})
+    : confirmPurchaseSchema.safeParse({...fields,invoiceNumber,invoiceDate,orderId:order?.id});
+  const valid = parsed.success && lines.every(l => l.limit === undefined || Number(l.qty) <= l.limit);
   const total = lines.reduce((sum,l) => sum + (Number.isSafeInteger(Number(l.qty)) && Number(l.qty)>0 ? Number(l.qty)*(parseRupees(l.cost) ?? 0) : 0),0);
   const confirm = useMutation({
+    networkMode: 'always',
     mutationFn: () => {
-      if (!parsed.success) throw new Error(t('purchaseInvalid'));
-      return platform.request('POST','/purchases',parsed.data) as Promise<PurchaseReceipt>;
+      if (!online || !valid || !parsed.success) throw new Error(t('purchaseInvalid'));
+      return platform.request('POST',draft ? '/purchase-orders' : '/purchases',parsed.data);
     },
     onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({queryKey:['inventory']}), client.invalidateQueries({queryKey:['purchases']})]);
+      await Promise.all([client.invalidateQueries({queryKey:['purchase-orders']}),client.invalidateQueries({queryKey:['inventory']}), client.invalidateQueries({queryKey:['purchases']})]);
+      if (draft) onSaved?.();
       onClose();
     },
   });
@@ -77,55 +84,56 @@ function ReceiptEditor({ online, onClose }: { online: boolean; onClose(): void }
   const started = !!supplier || !!invoiceNumber || lines.length > 0;
   const editLine = (idx: number, patch: Partial<DraftLine>) => setLines(ls => ls.map((l,i) => i===idx ? {...l,...patch} : l));
   return <Dialog open fullScreen={narrow} fullWidth maxWidth="md" onClose={() => !confirm.isPending && !started && onClose()}>
-    <DialogTitle>{t('newPurchase')}</DialogTitle>
+    <DialogTitle>{draft ? t('poNew') : t('newPurchase')}{order && ' · PO '+order.number}</DialogTitle>
     <DialogContent>
-      <Box component="form" id="receipt-form" onSubmit={e => { e.preventDefault(); if (online && parsed.success && !confirm.isPending) confirm.mutate(); }}>
+      <Box component="form" id="receipt-form" onSubmit={e => { e.preventDefault(); if (online && valid && !confirm.isPending) confirm.mutate(); }}>
         <Stack spacing={2} sx={{ pt: 1, minWidth: 0 }}>
-          <Alert severity="warning">{t('purchaseScope')}</Alert>
+          <Alert severity="info">{t(draft ? 'poScope' : 'purchaseScope')}</Alert>
+          {order && <><Typography sx={{overflowWrap:'anywhere'}}>{order.supplierName}</Typography><Alert severity="info">{t('poLimit')}</Alert></>}
           <ErrorBanner error={confirm.error} />
           <ErrorBanner error={suppliers.error} onRetry={() => { void suppliers.refetch(); }} />
-          <Autocomplete options={suppliers.data?.items ?? []} loading={suppliers.isFetching} value={supplier}
+          {!order && <Autocomplete options={suppliers.data?.items ?? []} loading={suppliers.isFetching} value={supplier}
             filterOptions={opts => opts} getOptionLabel={s => s.name} isOptionEqualToValue={(a,b) => a.id===b.id}
             onInputChange={(_, v, reason) => { if(reason==='input' || reason==='clear') setSupplierQ(v); }} onChange={(_,s) => setSupplier(s)}
-            renderInput={params => <TextField {...params} label={t('purchaseDealer')} size="small" />} />
+            renderInput={params => <TextField {...params} label={t('purchaseDealer')} size="small" />} />}
           <Stack direction={{xs:'column',sm:'row'}} spacing={1.5}>
-            <TextField fullWidth size="small" required label={t('purchaseInvoice')} value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} />
-            <TextField fullWidth size="small" required type="date" label={t('purchaseDate')} value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)} slotProps={{inputLabel:{shrink:true}}} />
+            {!draft && <TextField fullWidth size="small" required label={t('purchaseInvoice')} value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} />}
+            <TextField fullWidth size="small" required type="date" label={t(draft ? 'poDue' : 'purchaseDate')} value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)} slotProps={{inputLabel:{shrink:true}}} />
           </Stack>
           <Divider />
-          <Typography variant="h3">{t('purchaseLines')}</Typography>
+          <Typography variant="h3">{t(draft ? 'poQty' : 'purchaseLines')}</Typography>
           <ErrorBanner error={variants.error} onRetry={() => { void variants.refetch(); }} />
-          <Autocomplete options={(variants.data?.items ?? []).filter(v=>v.receivable)} loading={variants.isFetching}
+          {!order && <Autocomplete options={(variants.data?.items ?? []).filter(v=>v.receivable)} loading={variants.isFetching}
             value={null} inputValue={variantQ} filterOptions={opts=>opts} getOptionLabel={label}
             getOptionDisabled={v => lines.some(l=>l.variant.variantId===v.variantId)}
             onInputChange={(_,v,reason)=>{ if(reason==='input'||reason==='clear') setVariantQ(v); }}
             onChange={(_,v)=>{ if(v && !lines.some(l=>l.variant.variantId===v.variantId) && lines.length<100) {setLines(ls=>[...ls,{variant:v,qty:'1',cost:''}]);setVariantQ('');} }}
-            renderInput={params=><TextField {...params} label={t('purchaseFindItem')} size="small" />} />
+            renderInput={params=><TextField {...params} label={t('purchaseFindItem')} size="small" />} />}
           {lines.map((l,i)=><Box key={l.variant.variantId} data-testid="purchase-line" sx={{ border:'1px solid', borderColor:'divider', borderRadius:2, p:1.5, minWidth:0 }}>
             <Stack spacing={1.5}>
               <Stack direction="row" spacing={1} sx={{ alignItems:'start' }}>
-                <Typography sx={{ flex:1, minWidth:0, fontWeight:650, overflowWrap:'anywhere' }}>{label(l.variant)}</Typography>
+                <Typography sx={{ flex:1, minWidth:0, fontWeight:650, overflowWrap:'anywhere' }}>{label(l.variant)}{order && ' · '+t('poRemaining')+' '+l.limit}</Typography>
                 <Button size="small" color="error" onClick={()=>setLines(ls=>ls.filter((_,n)=>n!==i))}>{t('purchaseRemove')}</Button>
               </Stack>
               <Stack direction={{xs:'column',sm:'row'}} spacing={1.5}>
-                <TextField fullWidth type="number" size="small" label={t('purchaseAcceptedQty')} value={l.qty} onChange={e=>editLine(i,{qty:e.target.value})} />
-                <TextField fullWidth size="small" label={t('purchaseUnitCost')} value={l.cost} onChange={e=>editLine(i,{cost:e.target.value})} />
+                <TextField fullWidth type="number" size="small" label={t(draft ? 'poQty' : 'purchaseAcceptedQty')} value={l.qty} onChange={e=>editLine(i,{qty:e.target.value})} />
+                <TextField fullWidth size="small" label={t(draft ? 'poRate' : 'purchaseUnitCost')} value={l.cost} onChange={e=>editLine(i,{cost:e.target.value})} />
               </Stack>
             </Stack>
           </Box>)}
-          {!parsed.success && <Typography variant="body2" color="textSecondary">{t('purchaseInvalid')}</Typography>}
+          {!valid && <Typography variant="body2" color="textSecondary">{t(draft ? 'poInvalid' : 'purchaseInvalid')}</Typography>}
         </Stack>
       </Box>
     </DialogContent>
     <DialogActions sx={{ px:2, py:1.5, borderTop:1, borderColor:'divider' }}>
       <Stack direction={{xs:'column',sm:'row'}} spacing={1.5} sx={{ width:'100%', alignItems:{xs:'stretch',sm:'center'} }}>
         <Stack direction="row" spacing={1} sx={{ flex:1, justifyContent:'space-between', alignItems:'center', minWidth:0 }}>
-          <Typography color="textSecondary">{t('purchaseTotal')}</Typography>
+          <Typography color="textSecondary">{t(draft ? 'poTotal' : 'purchaseTotal')}</Typography>
           <Typography variant="h2" data-testid="purchase-total" sx={{fontVariantNumeric:'tabular-nums',overflowWrap:'anywhere'}}>{formatRupees(total)}</Typography>
         </Stack>
         <Stack direction="row" spacing={1} sx={{justifyContent:'flex-end'}}>
           <Button onClick={onClose} disabled={confirm.isPending}>{t('cancel')}</Button>
-          <Button type="submit" form="receipt-form" variant="contained" disabled={!online || !parsed.success || confirm.isPending}>{t('confirmPurchase')}</Button>
+          <Button type="submit" form="receipt-form" variant="contained" disabled={!online || !valid || confirm.isPending}>{t(draft ? 'poSave' : 'confirmPurchase')}</Button>
         </Stack>
       </Stack>
     </DialogActions>
@@ -141,7 +149,7 @@ function ReceiptDetail({ id, onClose }: { id: string; onClose(): void }) {
       <ErrorBanner error={q.error} onRetry={()=>{void q.refetch();}} />
       {q.isPending?<Loading />:r&&<>
         <Typography sx={{ fontWeight:700, overflowWrap:'anywhere' }}>{r.supplierName} · {r.invoiceNumber}</Typography>
-        <Typography color="textSecondary">{r.invoiceDate}</Typography>
+        <Typography color="textSecondary">{r.invoiceDate}{r.orderNumber && ' · PO '+r.orderNumber}</Typography>
         {r.lines.map(l=><Box key={l.id} sx={{ p:1.5, border:'1px solid',borderColor:'divider',borderRadius:2 }}>
           <Typography sx={{ fontWeight:650,overflowWrap:'anywhere' }}>{[l.productName,l.sku,l.size,l.color].filter(Boolean).join(' · ')}</Typography>
           <Typography variant="body2">{l.quantity} × {formatRupees(l.unitCostPaise)} = {formatRupees(l.totalPaise)}</Typography>
@@ -185,13 +193,100 @@ function PurchaseList({online}:{online:boolean}) {
     {detail&&<ReceiptDetail id={detail} onClose={()=>setDetail(null)}/>}
   </Stack>;
 }
+const orderLabels = {
+  draft:'poDraft', sent:'poSent', confirmed:'poConfirmed', cancelled:'poCancelled', partial:'poPartial', full:'poFull',
+} as const;
+
+function Orders({online}:{online:boolean}) {
+  const t=useT(), client=useQueryClient();
+  const [q,setQ]=useState(''), [page,setPage]=useState(0);
+  const [editor,setEditor]=useState<PurchaseOrder|'draft'|null>(null);
+  const [cancel,setCancel]=useState<string|null>(null);
+  const params=query(useDeferredValue(q),page);
+  const list=useQuery({queryKey:['purchase-orders',params],
+    queryFn:()=>platform.request('GET','/purchase-orders?'+params) as Promise<OrderPage>});
+  const update=useMutation({
+    networkMode:'always',
+    mutationFn:({id,state}:{id:string;state:OrderAction})=>{
+      if (!online) throw new Error('Local server is not reachable');
+      return platform.request('PUT','/purchase-orders/'+id,{state});
+    },
+    onSettled:()=>client.invalidateQueries({queryKey:['purchase-orders']}),
+  });
+  const disabled=!online || update.isPending;
+  return <Stack spacing={2} sx={{minWidth:0}}>
+    <style>{`#printed-order {display:none}
+      @media print {
+        body:has(> #printed-order) > :not(#printed-order) {display:none !important}
+        #printed-order {display:block; border:none}
+        #printed-order * {color:black !important; background:white !important; break-inside:avoid}
+      }`}</style>
+    <PageHeader title={t('poTitle')} actions={<Button variant="contained" disabled={disabled}
+      startIcon={<Icon name="add"/>} onClick={()=>setEditor('draft')}>{t('poNew')}</Button>}/>
+    <Section><Stack spacing={2}>
+      <TextField size="small" label={t('poSearch')} value={q} onChange={e=>{setQ(e.target.value);setPage(0);}}/>
+      <ErrorBanner error={list.error} onRetry={()=>{void list.refetch();}}/>
+      <ErrorBanner error={update.error}/>
+      {list.isPending && <Loading/>}
+      {list.data?.total===0 && <Empty icon="list" text={t('poEmpty')}/>}
+      {list.data?.items.map(o=>{
+        const remaining=o.lines.reduce((n,l)=>n+l.quantity-l.received,0);
+        const total=o.lines.reduce((n,l)=>n+l.quantity*l.unitCostPaise,0);
+        return <Stack key={o.id} spacing={1.5} data-testid="order-card"
+          sx={{p:2,border:1,borderColor:'divider',borderRadius:2,overflowWrap:'anywhere'}}>
+          <Stack direction={{xs:'column',sm:'row'}} spacing={1} sx={{alignItems:'start'}}>
+            <Box sx={{flex:1}}>
+              <Typography variant="h3">PO {o.number} · {o.supplierName}</Typography>
+              <Typography variant="body2" color="textSecondary">{t('poDue')} · {o.dueDate}</Typography>
+            </Box>
+            <Typography sx={{fontWeight:700,color:o.state==='full'?'success.main':'text.primary'}}>{t(orderLabels[o.state])}</Typography>
+          </Stack>
+          <Divider/>
+          {o.lines.map(l=><Box key={l.variantId}>
+            <Typography sx={{fontWeight:600}}>{label(l)}</Typography>
+            <Typography variant="body2">{l.quantity} × {formatRupees(l.unitCostPaise)} · {t('purchaseAcceptedQty')} {l.received}</Typography>
+            {o.state!=='cancelled' && <Typography variant="body2" color="textSecondary">{t('poRemaining')} {l.quantity-l.received}</Typography>}
+          </Box>)}
+          <Typography sx={{fontWeight:700}}>{t('poTotal')} {formatRupees(total)}</Typography>
+          <Stack direction="row" sx={{flexWrap:'wrap',gap:1,displayPrint:'none'}}>
+            {o.state==='draft' && <Button disabled={disabled} variant="contained" onClick={()=>update.mutate({id:o.id,state:'sent'})}>{t('poMark')}</Button>}
+            {o.state==='sent' && <Button disabled={disabled} variant="contained" onClick={()=>update.mutate({id:o.id,state:'confirmed'})}>{t('poConfirm')}</Button>}
+            {(o.state==='confirmed'||o.state==='partial') && <Button disabled={disabled} variant="contained" onClick={()=>setEditor(o)}>{t('poReceive')} ({remaining})</Button>}
+            {platform.kind==='desktop' && <Button onClick={e=>printOrder(e.currentTarget)}>{t('poPrint')}</Button>}
+            {['draft','sent','confirmed'].includes(o.state) && <Button disabled={disabled} color="error" onClick={()=>setCancel(o.id)}>{t('poCancel')}</Button>}
+          </Stack>
+        </Stack>;
+      })}
+      <Pager page={page} total={list.data?.total??0} setPage={setPage}/>
+    </Stack></Section>
+    {editor && <ReceiptEditor online={online} draft={editor==='draft'} order={editor==='draft'?undefined:editor}
+      onClose={()=>setEditor(null)} onSaved={()=>{setQ('');setPage(0);}}/>}
+    {cancel && <Dialog open onClose={()=>setCancel(null)}>
+      <DialogTitle>{t('poCancelAsk')}</DialogTitle>
+      <DialogActions><Button onClick={()=>setCancel(null)}>{t('close')}</Button>
+        <Button disabled={disabled} color="error" onClick={()=>{update.mutate({id:cancel,state:'cancelled'});setCancel(null);}}>{t('poCancel')}</Button>
+      </DialogActions>
+    </Dialog>}
+  </Stack>;
+}
+
+// Isolate the chosen order from other dealers and the application shell.
+function printOrder(button: HTMLButtonElement) {
+  const card=button.closest('[data-testid="order-card"]');
+  if (!card) return;
+  const copy=card.cloneNode(true) as HTMLElement;
+  copy.id='printed-order';
+  document.body.appendChild(copy);
+  try { window.print(); } finally { copy.remove(); }
+}
+
 export function Stock({ online, canPurchase }: { online:boolean; canPurchase:boolean }) {
   const t=useT();
-  const [tab,setTab]=useState<'inventory'|'purchase'>('inventory');
+  const [tab,setTab]=useState<'inventory'|'purchase'|'orders'>('inventory');
   return <Stack spacing={2} sx={{minWidth:0,maxWidth:'100%'}}>
-    {canPurchase&&<Tabs value={tab} onChange={(_,v:'inventory'|'purchase')=>setTab(v)} aria-label={t('stock')} variant="fullWidth">
-      <Tab value="inventory" label={t('stockBalance')}/><Tab value="purchase" label={t('purchases')}/>
+    {canPurchase&&<Tabs value={tab} onChange={(_,v:'inventory'|'purchase'|'orders')=>setTab(v)} aria-label={t('stock')} variant="fullWidth">
+      <Tab value="inventory" label={t('stockBalance')}/><Tab value="purchase" label={t('purchases')}/><Tab value="orders" label={t('poTab')}/>
     </Tabs>}
-    {tab==='purchase'&&canPurchase?<PurchaseList online={online}/>:<StockList/>}
+    {tab==='orders'&&canPurchase?<Orders online={online}/>:tab==='purchase'&&canPurchase?<PurchaseList online={online}/>:<StockList/>}
   </Stack>;
 }

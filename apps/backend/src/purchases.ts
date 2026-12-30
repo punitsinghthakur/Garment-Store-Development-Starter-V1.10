@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { STOCK_PAGE_SIZE, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
+import { STOCK_PAGE_SIZE, type NewOrder, type OrderAction, type OrderPage, type PurchaseOrder, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
 import type { z } from 'zod';
 import type { Store } from './store';
 
@@ -12,7 +12,8 @@ const variantSelect = `SELECT v.id AS variantId, p.name AS productName, v.sku, c
   LEFT JOIN catalog_terms sz ON sz.id=v.size_id LEFT JOIN catalog_terms cl ON cl.id=v.color_id
   LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.store_id=?`;
 const purchaseSelect = `SELECT id, supplier_id AS supplierId, supplier_name AS supplierName, invoice_number AS invoiceNumber,
-  invoice_date AS invoiceDate, received_at AS receivedAt, total_paise AS totalPaise, quantity FROM purchases`;
+  invoice_date AS invoiceDate, received_at AS receivedAt, total_paise AS totalPaise, quantity,
+  (SELECT number FROM purchase_orders WHERE id=purchases.order_id) AS orderNumber FROM purchases`;
 const indiaDate = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 export class PurchaseService {
@@ -52,6 +53,75 @@ export class PurchaseService {
       FROM purchase_items i JOIN purchase_batches b ON b.purchase_item_id=i.id WHERE i.purchase_id=? ORDER BY i.rowid`).all(id) as PurchaseLine[];
     return { ...purchase, lines };
   }
+  private order(id: string, storeId: string): PurchaseOrder {
+    const header = this.db.prepare(`SELECT id,number,supplier_id AS supplierId,supplier_name AS supplierName,
+      due_date AS dueDate,state FROM purchase_orders WHERE id=? AND store_id=?`).get(id,storeId) as Omit<PurchaseOrder,'lines'> | undefined;
+    if (!header) throw new NotFoundException('Order not found');
+    // Immutable receipt lines are the sole source of received quantities.
+    const lines = this.db.prepare(`SELECT o.variant_id AS variantId,o.product_name AS productName,o.sku,o.size,o.color,
+      o.quantity,o.unit_cost_paise AS unitCostPaise,coalesce(r.received,0) AS received
+      FROM order_items o LEFT JOIN (
+        SELECT i.variant_id,sum(i.quantity) AS received FROM purchases p
+        JOIN purchase_items i ON i.purchase_id=p.id WHERE p.order_id=? GROUP BY i.variant_id
+      ) r ON r.variant_id=o.variant_id WHERE o.order_id=? ORDER BY o.rowid`).all(id,id) as PurchaseOrder['lines'];
+    if (lines.some(l => l.received > 0))
+      header.state = lines.every(l => l.received === l.quantity) ? 'full' : 'partial';
+    return { ...header, lines };
+  }
+  orders(q: Query, userId: string): OrderPage {
+    const storeId = this.storeId(userId);
+    const where = ' FROM purchase_orders WHERE store_id=? AND (instr(lower(supplier_name),lower(?))>0 OR CAST(number AS TEXT)=?)';
+    const params = [storeId,q.q,q.q];
+    const ids = this.db.prepare('SELECT id'+where+' ORDER BY number DESC LIMIT ? OFFSET ?')
+      .pluck().all(...params,STOCK_PAGE_SIZE,q.page*STOCK_PAGE_SIZE) as string[];
+    return {
+      total: this.db.prepare('SELECT count(*)'+where).pluck().get(...params) as number,
+      items: ids.map(id => this.order(id,storeId)),
+    };
+  }
+  createOrder(input: NewOrder, userId: string, actor: string) {
+    const storeId = this.storeId(userId);
+    const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const id = randomUUID();
+    const saved = this.db.transaction(() => {
+      const prior = this.db.prepare('SELECT id,request_hash FROM purchase_orders WHERE store_id=? AND request_id=?')
+        .get(storeId,input.requestId) as { id: string; request_hash: string } | undefined;
+      if (prior) {
+        if (prior.request_hash !== digest) throw new ConflictException('Order already saved with different details');
+        return prior.id;
+      }
+      const name = this.db.prepare('SELECT name FROM suppliers WHERE id=? AND store_id=? AND active=1').pluck().get(input.supplierId,storeId);
+      if (typeof name !== 'string') throw new BadRequestException('Choose an active dealer');
+      this.db.prepare(`INSERT INTO purchase_orders(id,store_id,supplier_id,supplier_name,due_date,request_id,request_hash)
+        VALUES(?,?,?,?,?,?,?)`).run(id,storeId,input.supplierId,name,input.dueDate,input.requestId,digest);
+      const insert = this.db.prepare('INSERT INTO order_items VALUES(?,?,?,?,?,?,?,?)');
+      for (const line of input.lines) {
+        const v = this.db.prepare(variantSelect+' WHERE v.id=?').get(storeId,line.variantId) as VariantRow | undefined;
+        if (!v?.receivable) throw new BadRequestException('Choose an active product variant');
+        insert.run(id,v.variantId,v.productName,v.sku,v.size,v.color,line.quantity,line.unitCostPaise);
+      }
+      this.store.audit(actor,'order.draft',id);
+      return id;
+    })();
+    if (saved === id) this.store.bump();
+    return this.order(saved,storeId);
+  }
+  changeOrder(id: string, state: OrderAction, userId: string, actor: string) {
+    const storeId = this.storeId(userId);
+    const changed = this.db.transaction(() => {
+      const current = this.order(id,storeId).state;
+      if (current === state) return false;
+      const valid = (current === 'draft' && state === 'sent') ||
+        (current === 'sent' && state === 'confirmed') ||
+        (['draft','sent','confirmed'].includes(current) && state === 'cancelled');
+      if (!valid) throw new ConflictException('Order status changed. Refresh the order');
+      this.db.prepare('UPDATE purchase_orders SET state=? WHERE id=? AND store_id=?').run(state,id,storeId);
+      this.store.audit(actor,'order.'+state,id);
+      return true;
+    })();
+    if (changed) this.store.bump();
+    return this.order(id,storeId);
+  }
   confirm(input: ConfirmPurchase, userId: string, actor: string): PurchaseReceipt {
     const storeId = this.storeId(userId);
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
@@ -62,6 +132,16 @@ export class PurchaseService {
         if (existing.request_hash !== digest) throw new ConflictException('Request already confirmed with different details; open purchase history');
         return existing.id;
       }
+      if (input.orderId) {
+        const order = this.order(input.orderId,storeId);
+        if (order.supplierId !== input.supplierId || !['confirmed','partial'].includes(order.state))
+          throw new ConflictException('Order cannot be received for this dealer or status');
+        for (const line of input.lines) {
+          const item = order.lines.find(l => l.variantId === line.variantId);
+          if (!item || line.quantity > item.quantity - item.received)
+            throw new ConflictException('Item or quantity exceeds the outstanding order');
+        }
+      }
       if (input.invoiceDate > indiaDate()) throw new BadRequestException('Invoice date cannot be in the future');
       const supplier = this.db.prepare('SELECT name FROM suppliers WHERE id=? AND store_id=? AND active=1').pluck().get(input.supplierId,storeId);
       if (typeof supplier !== 'string') throw new BadRequestException('Choose an active dealer');
@@ -71,8 +151,8 @@ export class PurchaseService {
       const total = input.lines.reduce((n,l)=>n + l.quantity*l.unitCostPaise,0);
       const quantity = input.lines.reduce((n,l)=>n+l.quantity,0);
       const at = new Date().toISOString(), purchase = randomUUID();
-      this.db.prepare(`INSERT INTO purchases(id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,invoice_key,invoice_date,received_at,actor,total_paise,quantity)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(purchase,storeId,input.supplierId,supplier,input.requestId,digest,input.invoiceNumber,invoiceKey,input.invoiceDate,at,actor,total,quantity);
+      this.db.prepare(`INSERT INTO purchases(id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,invoice_key,invoice_date,received_at,actor,total_paise,quantity,order_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(purchase,storeId,input.supplierId,supplier,input.requestId,digest,input.invoiceNumber,invoiceKey,input.invoiceDate,at,actor,total,quantity,input.orderId ?? null);
       for (const line of input.lines) {
         const v = this.db.prepare(variantSelect + ' WHERE v.id=?').get(storeId,line.variantId) as VariantRow | undefined;
         if (!v?.receivable) throw new BadRequestException('Choose an active product variant');

@@ -1,5 +1,14 @@
 # Documentation and application changelog
 
+## 2026-12-30 — v0.3.0-alpha.5 (local, unpublished)
+- M03/F07–F09, F19. Stock → Orders now tracks delivery dates, supplier rates and outstanding quantities per variant. Marking an order sent records the status locally. It sends no message.
+- Migration 10 adds order headers, items and an optional link on receipts. Each invoice posts stock and payable in the original receipt transaction. Order creation has no financial or inventory effect.
+- Trial limits include fixed draft lines, cancellation only before receiving goods, and a distinct invoice per receipt. No supplier payments or separate GST calculation yet. See PROJECT_STATUS.md for evidence.
+
+## 2026-12-30 — Local alpha.4 review (83ad99d)
+- Verified installer checksum, lint, typecheck and 71 tests. Packaged Windows desktop passed 19 checks including simulated LAN pairing. Preserved three existing synthetic screenshots for PC review.
+- No release or application changes. Owner review remains pending before purchase orders. See PROJECT_STATUS.md for deferred checks.
+
 ## 2026-12-29 — Master Plan V1.11 (UI/UX upgrade approved)
 - Added F33 and M02.1 (planned app v0.2.1), before M03: centralized professional light/dark theme, responsive layouts, icon navigation, reusable UI components, catalog/list/detail, accessible controls, future dashboard and retail screens without fabricated data.
 - Added T26–T30 acceptance gates, screenshots and UI regression; existing privacy/security and offline requirements unchanged.

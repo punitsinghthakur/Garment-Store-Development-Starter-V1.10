@@ -37,7 +37,7 @@ import {
   DEFAULT_LAN_PORT,
   isAdministrator,
   supplierQuerySchema,
-  confirmPurchaseSchema,
+  confirmPurchaseSchema, orderSchema, orderActionSchema,
   stockQuerySchema,
   createSupplierSchema,
   updateSupplierSchema,
@@ -206,6 +206,21 @@ class ApiController {
   private purchaseAdmin(req: Req) {
     this.dealerAdmin(req);
     if (!this.viewer(req).can('cost.view')) throw new ForbiddenException('Purchase cost access is required');
+  }
+  @Allow('device') @Needs('purchases.manage') @Get('purchase-orders')
+  orders(@Query(new Zod(stockQuerySchema)) q: z.infer<typeof stockQuerySchema>, @Req() req: Req) {
+    this.purchaseAdmin(req);
+    return this.purchases.orders(q,req.user.id);
+  }
+  @Allow('device') @Needs('purchases.manage') @Post('purchase-orders')
+  newOrder(@Body(new Zod(orderSchema)) b: z.infer<typeof orderSchema>, @Req() req: Req) {
+    this.purchaseAdmin(req);
+    return this.purchases.createOrder(b,req.user.id,req.actor);
+  }
+  @Allow('device') @Needs('purchases.manage') @Put('purchase-orders/:id')
+  changeOrder(@Param('id') id: string, @Body(new Zod(orderActionSchema)) b: z.infer<typeof orderActionSchema>, @Req() req: Req) {
+    this.purchaseAdmin(req);
+    return this.purchases.changeOrder(id,b.state,req.user.id,req.actor);
   }
   @Allow('device') @Needs('purchases.manage') @Get('purchases')
   purchaseList(@Query(new Zod(stockQuerySchema)) q: z.infer<typeof stockQuerySchema>, @Req() req: Req) {

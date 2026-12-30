@@ -105,6 +105,54 @@ try {
   await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
   await page.getByRole('dialog').waitFor({state:'detached'});
   assert.equal(await page.getByTestId('purchase-card').count(),1);
+  await page.getByRole('tab',{name:'Orders',exact:true}).click();
+  const click=async name=>page.getByRole('button',{name,exact:true}).click();
+  await click('New order');
+  await page.getByLabel('Select dealer').fill('Trial');
+  await page.getByRole('option',{name:'Trial Dealer',exact:true}).click();
+  await page.getByLabel('Find product / SKU / barcode').fill('UI-L');
+  await page.getByRole('option',{name:/UI-L/}).click();
+  await page.getByLabel('Ordered quantity').fill('100');
+  await page.getByLabel('Agreed rate (₹)').fill('500');
+  await click('Save draft');
+  await click('Mark as sent');
+  await click('Confirm order');
+  const receive=async (pending,qty)=>{
+    await click('Receive goods ('+pending+')');
+    await page.getByLabel('Supplier invoice number').fill('PO-INVOICE-'+qty);
+    const quantity=page.getByLabel('Accepted quantity');
+    await quantity.fill(String(pending+1));
+    assert(await page.getByRole('button',{name:'Confirm & add stock'}).isDisabled());
+    await quantity.fill(String(qty));
+    await click('Confirm & add stock');
+    await page.getByRole('dialog').waitFor({state:'detached'});
+  };
+  await receive(100,70);
+  await page.getByText('Remaining 30',{exact:true}).waitFor();
+  await shot('order-partial-phone');
+  await size(1366,768);
+  await receive(30,30);
+  await page.getByText('Fully received',{exact:true}).waitFor();
+  await shot('order-full-desktop');
+  // Inspect print CSS without sending anything to a physical printer.
+  await page.emulateMedia({media:'print'});
+  const printed=await page.evaluate(()=>{
+    const original=window.print;
+    let text='';
+    try {
+      window.print=()=>{text=document.body.innerText;};
+      [...document.querySelectorAll('button')].find(b=>b.textContent==='Print order').click();
+      return text;
+    } finally {window.print=original;}
+  });
+  assert.match(printed,/PO 1/);
+  assert.match(printed,/UI-L/);
+  assert.doesNotMatch(printed,/Print order|New order|Technical test/);
+  assert.equal(await page.locator('#printed-order').count(),0);
+  await page.emulateMedia({media:'screen'});
+  await page.getByRole('tab',{name:'Inventory',exact:true}).click();
+  await l.getByText('110',{exact:true}).waitFor();
+  console.log('PASS order 100, partial 70, balance 30, over-receipt disabled, stock 110 including prior 10');
   console.log('PASS direct purchase receipt, total, inventory update, detail, mobile-width receipt draft and cancellation');
 } catch(e) { await onFailure(page,dataRoot,e); }
 finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }
