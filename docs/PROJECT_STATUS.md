@@ -1,9 +1,24 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M03 in progress (v0.3.0-alpha.5, local branch `m03-purchase-stock`)**. Owner approved continuing from alpha.4 into purchase orders on 2026-12-30. Local trial only. Next gate is owner PC review of alpha.5.
+Current milestone: **M03 in progress (v0.3.0-alpha.6, local branch `m03-purchase-stock`)**. Owner requested continuing with purchase details and dealer accounts and confirmed the installed shop is for testing. Stop for owner PC review before the next scope.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Windows repair (V1.12, F34/T31, 2026-12-30)
+- [x] Unsigned installer `artifacts/v0.3.0-alpha.6/GarmentStorePOC-Setup-0.3.0-alpha.6-x64.exe` SHA-256 verified `20971489f0257f36723181227541fc7e771424d25b4cb13447703c34a93258e7`. Packaged desktop --lan 19/19 passed with a simulated phone.
+- [x] Installed alpha.6 over alpha.4 on the owner's test PC using Setup /S. Backup integrity verified before the update. App created a separate pre-migration backup and upgraded schema 9 → 11. Preserved 10 products, 1 supplier, 1 receipt and 1 user.
+- [x] With the app stopped, saved the installed program archive and substituted a damaged test file. Ran the same Setup /S again without manually uninstalling. Original app.asar SHA-256 restored. All 10 data and backup files matched before and after. Desktop shortcut present, login screen opened, database integrity OK and zero foreign key violations. Existing NSIS behavior met this test without custom installation logic. The repaired installed EXE also passed purchases.mjs --exe using a separate synthetic shop, including 70 + 30, bonus stock and two payments.
+- [ ] Not Run: interactive double-click repair, signing in as the existing owner after repair, full disposable e2e:installer lifecycle (its guard excludes an existing shop). Keep an offline copy of the matching installer. See README for repair and separate data recovery instructions.
+
+## Purchase bills and dealer balances (alpha.6, 2026-12-30)
+- [x] F08/F09/F18/F19/F22 partial, migration 11 on top of alpha.5 (a10403a). Gross line value in paise is billed quantity × base rate − discount + freight + entered GST. CGST/SGST and IGST cannot be combined. Bonus pieces increase the physical batch and balance without consuming ordered quantity. The product table shows the latest gross value per received piece rounded half up for display. Original amounts stay intact.
+- [x] Initial payment commits with the receipt. Later payments require purchase administration, cost and account permissions. Each payment debits supplier payable and credits cash or bank. Dealer running balances come from the journal. Record only payments already made. Bank and UPI require a reference.
+- [x] Node 24 local verify passed lint, typecheck and 74/74 tests in 10 files. Includes forced payment failure rollback, retries, overpayment rejection, access controls and T11 subset ₹65,000 − ₹20,000 = ₹45,000. The forced rollback test deliberately logs a SQLite error.
+- [x] Electron E2E passed purchases, UI (9), dealers, catalog (8) and access (9). Reviewed [invoice lines](screenshots/v0.3.0-alpha.6/receipt-editor-desktop.png), [dealer statement](screenshots/v0.3.0-alpha.6/receipt-detail-desktop.png) and [phone layout](screenshots/v0.3.0-alpha.6/purchase-history-phone-width.png). Lint passed again after adding the optional purchase E2E executable path.
+- [x] Windows unpacked upgrade alpha.4 → alpha.6 passed 14 desktop checks, retained sign-in and sample, and verified pre-migration backup. A separate integrity-checked backup of the installed test shop was saved before upgrade.
+- [ ] Not Run on alpha.6: GitHub CI, disconnected router, clean or 4 GB PC, physical Android, paper printer, USB scanner, camera and accountant review.
+- [ ] Owner PC review. Check Stock → Purchases → Receipt details for invoice balances and dealer statement. Pending work includes accountant-reviewed GST/ITC and valuation policy, supplier advances, reversals, allocations, attachments, rejected goods and statement export. No production acceptance.
 
 ## Purchase orders and receipts (alpha.5, 2026-12-30)
 - [x] F07/F08/F09/F19, migration 10. Stock → Orders has fixed draft lines, agreed rates and a delivery date. Mark sent records status locally. Confirm before receiving. Cancel only before the first receipt. Partial and full states derive from linked immutable receipt lines. Each receipt needs a different supplier invoice. Actual invoice rates may differ from agreed rates.

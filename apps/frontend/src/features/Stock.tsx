@@ -1,7 +1,8 @@
 import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Tab, Tabs, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useRef, useState } from 'react';
-import { orderSchema, type OrderPage, type OrderAction, type PurchaseOrder, confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
+import { invoiceLineTotal, orderSchema, type OrderPage, type OrderAction, type PurchaseOrder, confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
+import { DealerPayments, PaymentFields, blankPayment, paymentInput } from './DealerPayments';
 import { useT } from '../i18n';
 import { platform } from '../platform';
 import { Empty, ErrorBanner, Icon, Loading, PageHeader, Section, StatusChip } from '../ui';
@@ -9,7 +10,9 @@ import { Empty, ErrorBanner, Icon, Loading, PageHeader, Section, StatusChip } fr
 const query = (q: string, page = 0) => new URLSearchParams({ q, page: String(page) }).toString();
 const label = (v: Pick<StockItem,'productName'|'sku'|'size'|'color'>) => [v.productName, v.sku, v.size, v.color].filter(Boolean).join(' · ');
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-type DraftLine = { variant: Pick<StockItem,'variantId'|'productName'|'sku'|'size'|'color'>; limit?: number; qty: string; cost: string };
+const extraKeys=['bonus','discount','freight','cgst','sgst','igst'] as const;
+const money=(value?:string)=>value?.trim() ? parseRupees(value) : 0;
+type DraftLine = Partial<Record<typeof extraKeys[number],string>> & { variant: Pick<StockItem,'variantId'|'productName'|'sku'|'size'|'color'>; limit?: number; qty: string; cost: string };
 
 function Pager({ page, total, setPage }: { page: number; total: number; setPage(n: number): void }) {
   const t = useT();
@@ -49,9 +52,10 @@ function StockList() {
   </Section>;
 }
 
-function ReceiptEditor({ online, onClose, draft, order, onSaved }: { onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
+function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
   const t = useT(), theme = useTheme(), narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const client = useQueryClient();
+  const [payment,setPayment]=useState(blankPayment);
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [supplierQ, setSupplierQ] = useState(''), [variantQ, setVariantQ] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState(''), [invoiceDate, setInvoiceDate] = useState(today);
@@ -63,11 +67,12 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved }: { onSaved?():
   const suppliers = useQuery({ enabled: !order, queryKey: ['suppliers', sq], queryFn: () => platform.request('GET', '/suppliers?' + sq) as Promise<SupplierPage> });
   const variants = useQuery({ enabled: !order, queryKey: ['inventory', vq], queryFn: () => platform.request('GET', '/inventory?' + vq) as Promise<StockPage> });
   const fields = { requestId: requestId.current, supplierId: order?.supplierId ?? supplier?.id ?? '',
-    lines: lines.map(l => ({ variantId: l.variant.variantId, quantity: l.qty.trim() ? Number(l.qty) : NaN, unitCostPaise: parseRupees(l.cost) })) };
+    lines: lines.map(l => ({ variantId: l.variant.variantId, quantity: l.qty.trim() ? Number(l.qty) : NaN, unitCostPaise: parseRupees(l.cost),
+      bonus:Number(l.bonus || 0), discount:money(l.discount), freight:money(l.freight), cgst:money(l.cgst), sgst:money(l.sgst), igst:money(l.igst) })) };
   const parsed = draft ? orderSchema.safeParse({...fields,dueDate:invoiceDate})
-    : confirmPurchaseSchema.safeParse({...fields,invoiceNumber,invoiceDate,orderId:order?.id});
+    : confirmPurchaseSchema.safeParse({...fields,invoiceNumber,invoiceDate,orderId:order?.id, payment:canPay && (payment.amount || payment.reference || payment.mode!=='cash') ? paymentInput(payment) : undefined});
   const valid = parsed.success && lines.every(l => l.limit === undefined || Number(l.qty) <= l.limit);
-  const total = lines.reduce((sum,l) => sum + (Number.isSafeInteger(Number(l.qty)) && Number(l.qty)>0 ? Number(l.qty)*(parseRupees(l.cost) ?? 0) : 0),0);
+  const total = parsed.success ? parsed.data.lines.reduce((sum,l)=>sum+invoiceLineTotal(l),0) : null;
   const confirm = useMutation({
     networkMode: 'always',
     mutationFn: () => {
@@ -75,7 +80,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved }: { onSaved?():
       return platform.request('POST',draft ? '/purchase-orders' : '/purchases',parsed.data);
     },
     onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({queryKey:['purchase-orders']}),client.invalidateQueries({queryKey:['inventory']}), client.invalidateQueries({queryKey:['purchases']})]);
+      await Promise.all([client.invalidateQueries({queryKey:['ledger']}),client.invalidateQueries({queryKey:['purchase-orders']}),client.invalidateQueries({queryKey:['inventory']}), client.invalidateQueries({queryKey:['purchases']})]);
       if (draft) onSaved?.();
       onClose();
     },
@@ -119,9 +124,17 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved }: { onSaved?():
                 <TextField fullWidth type="number" size="small" label={t(draft ? 'poQty' : 'purchaseAcceptedQty')} value={l.qty} onChange={e=>editLine(i,{qty:e.target.value})} />
                 <TextField fullWidth size="small" label={t(draft ? 'poRate' : 'purchaseUnitCost')} value={l.cost} onChange={e=>editLine(i,{cost:e.target.value})} />
               </Stack>
+              {!draft && <Box component="details">
+                <Box component="summary" sx={{cursor:'pointer',color:'primary.main',py:0.5}}>{t('billMore')}</Box>
+                <Box sx={{display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',sm:'repeat(3,minmax(0,1fr))'},gap:1.5,pt:1}}>
+                  {extraKeys.map(k=><TextField key={k} size="small" label={t(k)} value={l[k]??''}
+                    onChange={e=>editLine(i,{[k]:e.target.value})}/>)}
+                </Box>
+              </Box>}
             </Stack>
           </Box>)}
-          {!valid && <Typography variant="body2" color="textSecondary">{t(draft ? 'poInvalid' : 'purchaseInvalid')}</Typography>}
+          {!draft && canPay && <PaymentFields value={payment} change={setPayment}/>}
+          {!valid && <Typography variant="body2" color="textSecondary">{t(draft ? 'poInvalid' : 'billError')}</Typography>}
         </Stack>
       </Box>
     </DialogContent>
@@ -129,7 +142,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved }: { onSaved?():
       <Stack direction={{xs:'column',sm:'row'}} spacing={1.5} sx={{ width:'100%', alignItems:{xs:'stretch',sm:'center'} }}>
         <Stack direction="row" spacing={1} sx={{ flex:1, justifyContent:'space-between', alignItems:'center', minWidth:0 }}>
           <Typography color="textSecondary">{t(draft ? 'poTotal' : 'purchaseTotal')}</Typography>
-          <Typography variant="h2" data-testid="purchase-total" sx={{fontVariantNumeric:'tabular-nums',overflowWrap:'anywhere'}}>{formatRupees(total)}</Typography>
+          <Typography variant="h2" data-testid="purchase-total" sx={{fontVariantNumeric:'tabular-nums',overflowWrap:'anywhere'}}>{total===null ? "—" : formatRupees(total)}</Typography>
         </Stack>
         <Stack direction="row" spacing={1} sx={{justifyContent:'flex-end'}}>
           <Button onClick={onClose} disabled={confirm.isPending}>{t('cancel')}</Button>
@@ -139,7 +152,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved }: { onSaved?():
     </DialogActions>
   </Dialog>;
 }
-function ReceiptDetail({ id, onClose }: { id: string; onClose(): void }) {
+function ReceiptDetail({ id, onClose, online, canPay }: { online:boolean; canPay:boolean; id: string; onClose(): void }) {
   const t=useT(), theme=useTheme(), narrow=useMediaQuery(theme.breakpoints.down('sm'));
   const q=useQuery({queryKey:['purchases',id],queryFn:()=>platform.request('GET','/purchases/'+id) as Promise<PurchaseReceipt>});
   const r=q.data;
@@ -152,15 +165,18 @@ function ReceiptDetail({ id, onClose }: { id: string; onClose(): void }) {
         <Typography color="textSecondary">{r.invoiceDate}{r.orderNumber && ' · PO '+r.orderNumber}</Typography>
         {r.lines.map(l=><Box key={l.id} sx={{ p:1.5, border:'1px solid',borderColor:'divider',borderRadius:2 }}>
           <Typography sx={{ fontWeight:650,overflowWrap:'anywhere' }}>{[l.productName,l.sku,l.size,l.color].filter(Boolean).join(' · ')}</Typography>
-          <Typography variant="body2">{l.quantity} × {formatRupees(l.unitCostPaise)} = {formatRupees(l.totalPaise)}</Typography>
+          <Typography variant="body2">{l.quantity} × {formatRupees(l.unitCostPaise)}{l.hsn && ' · HSN '+l.hsn}</Typography>
+          {extraKeys.map(k=>l[k] ? <Typography variant="body2" key={k}>{t(k)} {k==='bonus'?l[k]:formatRupees(l[k])}</Typography> : null)}
+          <Typography sx={{fontWeight:700}}>{formatRupees(l.totalPaise)}</Typography>
         </Box>)}
         <Typography variant="h2">{t('purchaseTotal')}: {formatRupees(r.totalPaise)}</Typography>
         <Alert severity="info">{t('purchasePayableInfo')}</Alert>
+        {canPay && <DealerPayments receipt={r} online={online}/>}
       </>}
     </Stack></DialogContent><DialogActions><Button onClick={onClose}>{t('close')}</Button></DialogActions>
   </Dialog>;
 }
-function PurchaseList({online}:{online:boolean}) {
+function PurchaseList({online,canPay}:{online:boolean;canPay:boolean}) {
   const t=useT();
   const [q,setQ]=useState(''),[page,setPage]=useState(0),[editing,setEditing]=useState(false),[detail,setDetail]=useState<string|null>(null);
   const params=query(useDeferredValue(q),page);
@@ -182,6 +198,7 @@ function PurchaseList({online}:{online:boolean}) {
               </Stack>
               <Typography>{t('purchaseAcceptedQty')}: {r.quantity.toLocaleString('en-IN')}</Typography>
               <Typography sx={{fontWeight:650}}>{t('purchaseTotal')}: {formatRupees(r.totalPaise)}</Typography>
+              {canPay && <Typography>{t('billDue')} {formatRupees(r.totalPaise-r.paidPaise)}</Typography>}
               <Button variant="outlined" size="small" sx={{alignSelf:'flex-start'}} onClick={()=>setDetail(r.id)}>{t('purchaseDetail')}</Button>
             </Stack>
           </Box>)}
@@ -189,15 +206,15 @@ function PurchaseList({online}:{online:boolean}) {
         <Pager page={page} total={list.data?.total??0} setPage={setPage}/>
       </Stack>
     </Section>
-    {editing&&<ReceiptEditor online={online} onClose={()=>setEditing(false)}/>}
-    {detail&&<ReceiptDetail id={detail} onClose={()=>setDetail(null)}/>}
+    {editing&&<ReceiptEditor canPay={canPay} online={online} onClose={()=>setEditing(false)}/>}
+    {detail&&<ReceiptDetail online={online} canPay={canPay} id={detail} onClose={()=>setDetail(null)}/>}
   </Stack>;
 }
 const orderLabels = {
   draft:'poDraft', sent:'poSent', confirmed:'poConfirmed', cancelled:'poCancelled', partial:'poPartial', full:'poFull',
 } as const;
 
-function Orders({online}:{online:boolean}) {
+function Orders({online,canPay}:{online:boolean;canPay:boolean}) {
   const t=useT(), client=useQueryClient();
   const [q,setQ]=useState(''), [page,setPage]=useState(0);
   const [editor,setEditor]=useState<PurchaseOrder|'draft'|null>(null);
@@ -259,7 +276,7 @@ function Orders({online}:{online:boolean}) {
       })}
       <Pager page={page} total={list.data?.total??0} setPage={setPage}/>
     </Stack></Section>
-    {editor && <ReceiptEditor online={online} draft={editor==='draft'} order={editor==='draft'?undefined:editor}
+    {editor && <ReceiptEditor canPay={canPay} online={online} draft={editor==='draft'} order={editor==='draft'?undefined:editor}
       onClose={()=>setEditor(null)} onSaved={()=>{setQ('');setPage(0);}}/>}
     {cancel && <Dialog open onClose={()=>setCancel(null)}>
       <DialogTitle>{t('poCancelAsk')}</DialogTitle>
@@ -280,13 +297,13 @@ function printOrder(button: HTMLButtonElement) {
   try { window.print(); } finally { copy.remove(); }
 }
 
-export function Stock({ online, canPurchase }: { online:boolean; canPurchase:boolean }) {
+export function Stock({ online, canPurchase, canPay }: { canPay:boolean; online:boolean; canPurchase:boolean }) {
   const t=useT();
   const [tab,setTab]=useState<'inventory'|'purchase'|'orders'>('inventory');
   return <Stack spacing={2} sx={{minWidth:0,maxWidth:'100%'}}>
     {canPurchase&&<Tabs value={tab} onChange={(_,v:'inventory'|'purchase'|'orders')=>setTab(v)} aria-label={t('stock')} variant="fullWidth">
       <Tab value="inventory" label={t('stockBalance')}/><Tab value="purchase" label={t('purchases')}/><Tab value="orders" label={t('poTab')}/>
     </Tabs>}
-    {tab==='orders'&&canPurchase?<Orders online={online}/>:tab==='purchase'&&canPurchase?<PurchaseList online={online}/>:<StockList/>}
+    {tab==='orders'&&canPurchase?<Orders canPay={canPay} online={online}/>:tab==='purchase'&&canPurchase?<PurchaseList canPay={canPay} online={online}/>:<StockList/>}
   </Stack>;
 }

@@ -41,9 +41,17 @@ Needs Node 24.11 or newer (developers only; shopkeepers need nothing). A portabl
 | `npm run e2e:catalog` | Checks products, prices, barcodes and CSV import through the screens |
 | `npm run e2e:ui` | Checks themes, languages and screen widths; saves screenshots in `test-results/ui/` |
 | `npm run package` | Makes the installer in `artifacts/v<version>/` |
-| `npm run e2e:installer` | Tests install, upgrade from the previous release's installer, and uninstall |
+| `npm run e2e:installer` | Tests install, upgrade from the previous release's installer, same-version repair and uninstall |
 | `node tests/e2e/upgrade.mjs <old.exe> <new.exe>` | Tests an upgrade in a temporary folder, without touching an installed app |
 | `npm run android:sync` | Copies the UI into the Android project |
+
+## Repair an installed Windows app / ऐप की मरम्मत
+
+अगर ऐप की फ़ाइल खराब या गायब हो गई है, तो चालू काम सहेजें। ट्रे में Garment Store से **Quit and stop server** चुनें, अगर ऐप चल रहा है। उसी Windows खाते में उसी वर्जन का सुरक्षित **Setup.exe** फिर से चलाएँ। पहले अनइंस्टॉल करने की ज़रूरत नहीं है। डेस्कटॉप शॉर्टकट से ऐप खोलकर पुराने खाते से लॉगिन करें और पिछला बिल जाँचें।
+
+Keep the trusted offline installer alongside your backups. Run that same version again under the original Windows account to replace program files. Never delete the shop folder at `%LOCALAPPDATA%\GarmentStorePOC`. A newer version may migrate the database. Avoid installing older builds over newer data.
+
+अगर पुरानी दुकान की जगह पहली बार सेटअप दिखे या डेटाबेस की त्रुटि आए, तो नई दुकान न बनाएँ। डेटा फ़ोल्डर की प्रति सुरक्षित रखें और जाँचे हुए बैकअप से रिकवरी कराएँ। Setup केवल प्रोग्राम की फ़ाइलें बदलता है।
 
 ## Getting the installer
 - On this PC: `npm run package`, then open `artifacts/v<version>/`.

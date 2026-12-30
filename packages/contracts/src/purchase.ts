@@ -31,13 +31,44 @@ function checkLines(p: { lines: z.infer<typeof purchaseLineSchema>[] }, ctx: z.R
   if (p.lines.reduce((sum, l) => sum + l.quantity * l.unitCostPaise, 0) > MAX_RECEIPT_TOTAL)
     ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Purchase total exceeds supported limit' });
 }
+const amount = z.number().int().min(0).max(MAX_RECEIPT_TOTAL);
+const invoiceLine = purchaseLineSchema.extend({
+  bonus: z.number().int().min(0).max(100_000).optional(),
+  discount: amount.optional(), freight: amount.optional(),
+  cgst: amount.optional(), sgst: amount.optional(), igst: amount.optional(),
+}).strict();
+export type InvoiceLine = z.infer<typeof invoiceLine>;
+export function invoiceLineTotal(l: InvoiceLine) {
+  return l.quantity*l.unitCostPaise - (l.discount ?? 0) + (l.freight ?? 0)
+    + (l.cgst ?? 0) + (l.sgst ?? 0) + (l.igst ?? 0);
+}
+export const paymentSchema = z.object({
+  amountPaise: amount.min(1), mode: z.enum(['cash','bank','upi']),
+  reference: z.string().trim().max(100),
+}).refine(p => p.mode === 'cash' || p.reference.length > 0, 'Enter the bank or UPI reference');
+export const payInvoiceSchema = z.object({requestId:z.string().min(8).max(64), payment:paymentSchema});
+export type PayInvoice = z.infer<typeof payInvoiceSchema>;
+export interface DealerLedger {
+  balancePaise: number; total: number;
+  items: {id:number; at:string; invoiceNumber:string; debit:number; credit:number;
+    balance:number; mode:PayInvoice['payment']['mode'] | null; reference:string | null}[];
+}
+// Preserve the key order of pre-migration requests for idempotent retries.
 export const confirmPurchaseSchema = purchaseFields.extend({
   invoiceNumber: z.string().trim().min(1).max(80),
   invoiceDate: date,
-  lines: z.array(purchaseLineSchema).min(1).max(100),
+  lines: z.array(invoiceLine).min(1).max(100),
+  payment: paymentSchema.optional(),
   orderId: z.string().uuid().optional(),
-}).superRefine(checkLines);
-// Keep receipt field order stable for hashes recorded before migration 10.
+}).strict().superRefine((p,ctx)=>{
+  checkLines(p,ctx);
+  const total = p.lines.reduce((n,l)=>n+invoiceLineTotal(l),0);
+  if (p.lines.some(l=>(l.discount ?? 0)>l.quantity*l.unitCostPaise || invoiceLineTotal(l)<=0)
+      || total>MAX_RECEIPT_TOTAL || (p.payment?.amountPaise ?? 0)>total)
+    ctx.addIssue({code:'custom',message:'Invalid discount, invoice total or payment'});
+  if (p.lines.some(l=>l.igst) && p.lines.some(l=>l.cgst || l.sgst))
+    ctx.addIssue({code:'custom',message:'Use either IGST or CGST and SGST'});
+});
 export const orderSchema = purchaseFields.extend({ dueDate: date, lines: z.array(purchaseLineSchema).min(1).max(100) }).superRefine(checkLines);
 export type NewOrder = z.infer<typeof orderSchema>;
 export const orderActionSchema = z.object({ state: z.enum(['sent','confirmed','cancelled']) });
@@ -49,11 +80,13 @@ export interface PurchaseOrder {
 }
 export interface OrderPage { items: PurchaseOrder[]; total: number }
 export type ConfirmPurchase = z.infer<typeof confirmPurchaseSchema>;
-export interface PurchaseLine {
+export interface PurchaseLine extends InvoiceLine {
+  hsn: string;
   id: string; variantId: string; productName: string; sku: string; size: string; color: string;
   quantity: number; unitCostPaise: number; totalPaise: number; batchId: string;
 }
 export interface PurchaseSummary {
+  paidPaise: number;
   orderNumber?: number | null;
   id: string; supplierId: string; supplierName: string; invoiceNumber: string;
   invoiceDate: string; receivedAt: string; totalPaise: number; quantity: number;

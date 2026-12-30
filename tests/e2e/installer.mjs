@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { api, open, setup as setUpShop } from './lib.mjs';
+import { api, nav, open, quit, signIn, setup as setUpShop } from './lib.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'apps/desktop/package.json'))).version;
@@ -63,6 +64,25 @@ try {
   const backups = fs.readdirSync(path.join(dataRoot, 'data/backups'));
   assert(backups.some((b) => b.includes('pre-migration') && b.endsWith('.sqlite')));
   console.log('PASS upgrade migrated the database and backed it up first');
+
+  // T31 is confined to the disposable installation guarded above.
+  const archive = path.join(path.dirname(found.exe), 'resources', 'app.asar');
+  const database = path.join(dataRoot, 'data', 'store.sqlite');
+  const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const expected = hash(archive), before = hash(database);
+  fs.writeFileSync(archive, 'Synthetic damaged application archive');
+  found = install(version);
+  assert.equal(hash(archive), expected);
+  assert.equal(hash(database), before);
+  assert(links.some(l => fs.existsSync(l)));
+  const repaired = await open({ executablePath: found.exe, env });
+  app = repaired.app;
+  await signIn(repaired.page);
+  await nav(repaired.page, 'Technical test');
+  await repaired.page.getByTestId('sample').filter({hasText:'Upgrade survivor'}).waitFor();
+  await quit(app);
+  app = null;
+  console.log('PASS T31 same-version installer restores the app, shortcut, login and saved record');
 
   assert.equal(spawnSync(found.uninstaller, ['/S', `_?=${path.dirname(found.uninstaller)}`]).status, 0);
   assert(!fs.existsSync(found.exe));

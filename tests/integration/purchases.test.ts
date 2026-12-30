@@ -152,3 +152,43 @@ test('T04 order 100, receive 70 then 30 once, reconcile stock and payable', asyn
   expect((await b.desktop('PUT',path+'/'+other.id,{state:'cancelled'})).body.state).toBe('cancelled');
   expect((await b.desktop('POST','/purchases',{...last,orderId:other.id,requestId:'cancelled',invoiceNumber:'VOID'})).status).toBe(409);
 });
+
+test('invoice components, free stock, payment retries and dealer statement reconcile',async()=>{
+  const b=await start(),{receipt,first}=await seed(b);
+  const line={...receipt.lines[0],quantity:100,unitCostPaise:65000,bonus:5,discount:30000,freight:10000,cgst:10000,sgst:10000};
+  const payment={amountPaise:2000000,mode:'upi',reference:'TEST-01'};
+  const invoice={...receipt,lines:[line],payment};
+  for (const bad of [{igst:1},{discount:6500001},{bonus:-1},{freight:0.5}])
+    expect((await b.desktop('POST','/purchases',{...invoice,lines:[{...line,...bad}]})).status).toBe(400);
+  expect((await b.desktop('POST','/purchases',{...invoice,payment:{...payment,amountPaise:6500001}})).status).toBe(400);
+  const saved=(await b.desktop('POST','/purchases',invoice)).body;
+  expect(saved).toMatchObject({quantity:105,totalPaise:6500000,paidPaise:2000000,lines:[{...line,hsn:'6205',totalPaise:6500000}]});
+  expect((await b.desktop('POST','/purchases',invoice)).body.id).toBe(saved.id);
+  expect(b.store.db.prepare('SELECT available_quantity FROM inventory_balances WHERE variant_id=?').pluck().get(first.id)).toBe(105);
+  expect(b.store.db.prepare('SELECT sum(quantity) FROM stock_movements').pluck().get()).toBe(105);
+  const ledger='/suppliers/'+receipt.supplierId+'/ledger';
+  expect((await b.desktop('GET',ledger)).body).toMatchObject({total:2,balancePaise:4500000,items:[
+    {balance:4500000,debit:2000000,mode:'upi',reference:'TEST-01'},{balance:6500000,credit:6500000}]});
+  const path='/purchases/'+saved.id+'/payments';
+  const final={requestId:'balance-final',payment:{amountPaise:4500000,mode:'cash',reference:''}};
+  const cashier=await addUser(b,'cashier');
+  expect((await cashier.as('GET',ledger)).status).toBe(403);
+  expect((await cashier.as('POST',path,final)).status).toBe(403);
+  expect((await b.desktop('POST',path,{...final,payment:{...final.payment,mode:'bank'}})).status).toBe(400);
+  expect((await b.desktop('POST',path,final)).body.paidPaise).toBe(6500000);
+  expect((await b.desktop('POST',path,final)).body.paidPaise).toBe(6500000);
+  expect((await b.desktop('POST',path,{...final,payment})).status).toBe(409);
+  expect((await b.desktop('POST',path,{...final,requestId:'extra-pay'})).status).toBe(409);
+  expect((await b.desktop('GET',ledger)).body).toMatchObject({total:3,balancePaise:0});
+  expect(b.store.db.prepare('SELECT entry_id FROM journal_lines GROUP BY entry_id HAVING sum(debit_paise)!=sum(credit_paise)').all()).toEqual([]);
+  expect(()=>b.store.db.exec('DELETE FROM supplier_payments')).toThrow(/immutable/);
+});
+
+test('payment failure reverses the entire receipt transaction',async()=>{
+  const b=await start(),{receipt}=await seed(b);
+  b.store.db.exec("CREATE TRIGGER reject_payment BEFORE INSERT ON supplier_payments BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  const result=await b.desktop('POST','/purchases',{...receipt,payment:{amountPaise:50,mode:'cash',reference:''}});
+  expect(result.status).toBeGreaterThanOrEqual(400);
+  for(const table of ['purchases','inventory_balances','purchase_batches','stock_movements','journal_entries','journal_lines'])
+    expect(b.store.db.prepare('SELECT count(*) FROM '+table).pluck().get()).toBe(0);
+});

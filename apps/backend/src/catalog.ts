@@ -168,7 +168,8 @@ export class CatalogService {
       let p = products.get(row.productId);
       if (!p) products.set(row.productId, (p = this.product(row.productId, viewer)));
       const more = this.sql(`SELECT (SELECT coalesce(sum(available_quantity), 0) FROM inventory_balances WHERE variant_id = @id) AS stock,
-        (SELECT unit_cost_paise FROM purchase_items WHERE variant_id = @id ORDER BY rowid DESC LIMIT 1) AS lastCost,
+        (SELECT (total_paise-discount+freight+cgst+sgst+igst+(quantity+bonus)/2)/(quantity+bonus)
+          FROM purchase_items WHERE variant_id = @id ORDER BY rowid DESC LIMIT 1) AS lastCost,
         (SELECT CASE WHEN EXISTS (SELECT 1 FROM product_photos WHERE product_id = p.id) THEN p.updated_at ELSE '' END FROM products p WHERE p.id = @product) AS photoVersion`)
         .get({ id, product: row.productId }) as { stock: number; lastCost: number | null; photoVersion: string };
       const { id: _i, name, unit: _u, active, version: _v, hasPhoto: _h, variants, ...facts } = p;
@@ -188,7 +189,7 @@ export class CatalogService {
   dealersOf(id: string, actor: string): VariantDealer[] {
     const v = this.variant(id);
     this.store.audit(actor, 'dealer.reveal', v.sku);
-    return this.sql(`SELECT r.id AS receipt, r.supplier_name AS name, s.phone, r.invoice_number AS invoiceNumber, r.invoice_date AS invoiceDate, i.quantity
+    return this.sql(`SELECT r.id AS receipt, r.supplier_name AS name, s.phone, r.invoice_number AS invoiceNumber, r.invoice_date AS invoiceDate, i.quantity+i.bonus AS quantity
       FROM purchase_items i JOIN purchases r ON r.id = i.purchase_id JOIN suppliers s ON s.id = r.supplier_id WHERE i.variant_id = ? ORDER BY i.rowid DESC LIMIT 5`).all(id) as VariantDealer[];
   }
   product(id: string, viewer: Viewer): Product {

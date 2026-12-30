@@ -1,5 +1,14 @@
 # Documentation and application changelog
 
+## 2026-12-30 — Master Plan V1.12
+- Added F34/T31. Keep same-version offline Windows repair as a permanent release requirement. The existing one-click Setup restored a damaged application archive on the test PC without a manual uninstall. Added a disposable regression case to the installer suite and bilingual recovery instructions to README.
+- Program repair preserves the separate shop data directory. A damaged database needs verified backup recovery.
+
+## 2026-12-30 — v0.3.0-alpha.6 (local, unpublished)
+- M03/F08/F09/F18/F19/F22. Migration 11 adds line amounts in paise, HSN snapshots, bonus quantities and invoice-linked supplier payments. The receipt and initial payment commit together. Later payments have independent request IDs and balanced journal entries.
+- Stock → Purchases → Receipt details shows the original bill, paid amount, invoice balance, recording form and dealer statement. Bank and UPI entries require a reference. No funds are transferred.
+- Enter line discount, freight and GST amounts from the invoice. The trial includes all tax in gross inventory value pending accountant review. No automatic rates or input tax credit. Excess payments are blocked until advances are supported.
+
 ## 2026-12-30 — v0.3.0-alpha.5 (local, unpublished)
 - M03/F07–F09, F19. Stock → Orders now tracks delivery dates, supplier rates and outstanding quantities per variant. Marking an order sent records the status locally. It sends no message.
 - Migration 10 adds order headers, items and an optional link on receipts. Each invoice posts stock and payable in the original receipt transaction. Order creation has no financial or inventory effect.

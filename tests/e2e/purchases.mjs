@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { api, nav, onFailure, open, owner, quit, setup, shots, target } from './lib.mjs';
+import { api, arg, nav, onFailure, open, owner, quit, setup, shots, target } from './lib.mjs';
 
 const dataRoot=fs.mkdtempSync(path.join(os.tmpdir(),'garment-purchase-'));
 const dir=path.join(shots,'purchases');
 fs.mkdirSync(dir,{recursive:true});
 let app,page;
 try {
-  ({app,page}=await open(target(undefined,dataRoot)));
+  ({app,page}=await open(target(arg('exe'),dataRoot)));
   const cdp=await page.context().newCDPSession(page);
   const size=async(width,height)=>{
     await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
@@ -33,12 +33,20 @@ try {
   await page.getByLabel('Find product / SKU / barcode').fill('UI-L');
   await page.getByRole('option',{name:/UI-L/}).click();
   await page.getByTestId('purchase-line').getByLabel('Accepted quantity').fill('10');
-  await page.getByTestId('purchase-line').getByLabel('Final cost per piece (₹)').fill('500');
+  await page.getByTestId('purchase-line').getByLabel('Base rate per piece (₹)').fill('500');
   await page.getByLabel('Find product / SKU / barcode').fill('UI-XL');
   await page.getByRole('option',{name:/UI-XL/}).click();
   const second=page.getByTestId('purchase-line').nth(1);
   await second.getByLabel('Accepted quantity').fill('5');
-  await second.getByLabel('Final cost per piece (₹)').fill('600');
+  await second.getByLabel('Base rate per piece (₹)').fill('600');
+  assert.match(await page.getByTestId('purchase-total').innerText(),/8,000/);
+  await page.getByTestId('purchase-line').first().locator('summary').click();
+  await page.getByLabel('Discount ₹').first().fill('100');
+  await page.getByLabel('Freight ₹').first().fill('50');
+  await page.getByLabel('CGST ₹').first().fill('25');
+  await page.getByLabel('SGST ₹').first().fill('25');
+  await page.getByLabel('Bonus pieces').first().fill('2');
+  await page.getByLabel('Amount paid ₹').fill('2000');
   assert.match(await page.getByTestId('purchase-total').innerText(),/8,000/);
   await shot('receipt-editor-desktop');
   await page.getByRole('button',{name:'Confirm & add stock'}).click();
@@ -47,11 +55,16 @@ try {
   await shot('purchase-history-desktop');
   await page.getByRole('button',{name:'Receipt details'}).click();
   await page.getByRole('dialog').getByText(/UI-XL/).waitFor();
+  await page.getByTestId('dealer-balance').filter({hasText:'6,000'}).waitFor();
+  await page.getByLabel('Amount paid ₹').fill('1500');
+  await page.getByRole('button',{name:'Record payment'}).click();
+  await page.getByTestId('dealer-balance').filter({hasText:'4,500'}).waitFor();
+  await page.getByTestId('dealer-balance').scrollIntoViewIfNeeded();
   await shot('receipt-detail-desktop');
   await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();
   await page.getByRole('tab',{name:'Inventory',exact:true}).click();
   const l=page.getByTestId('stock-card').filter({hasText:'UI-L'});
-  await l.getByText('10',{exact:true}).waitFor();
+  await l.getByText('12',{exact:true}).waitFor();
   await page.getByTestId('stock-card').filter({hasText:'UI-XL'}).getByText('5',{exact:true}).waitFor();
   await shot('inventory-desktop');
   await nav(page,'Products');
@@ -93,7 +106,7 @@ try {
   await page.getByLabel('Find product / SKU / barcode').fill('UI-L');
   await page.getByRole('option',{name:/UI-L/}).click();
   await page.getByTestId('purchase-line').getByLabel('Accepted quantity').fill('2');
-  await page.getByTestId('purchase-line').getByLabel('Final cost per piece (₹)').fill('500');
+  await page.getByTestId('purchase-line').getByLabel('Base rate per piece (₹)').fill('500');
   assert.match(await page.getByTestId('purchase-total').innerText(),/1,000/);
   const totalBox=await page.getByTestId('purchase-total').boundingBox();
   assert(totalBox && totalBox.y >= 0 && totalBox.y+totalBox.height <= 844);
@@ -151,8 +164,8 @@ try {
   assert.equal(await page.locator('#printed-order').count(),0);
   await page.emulateMedia({media:'screen'});
   await page.getByRole('tab',{name:'Inventory',exact:true}).click();
-  await l.getByText('110',{exact:true}).waitFor();
-  console.log('PASS order 100, partial 70, balance 30, over-receipt disabled, stock 110 including prior 10');
-  console.log('PASS direct purchase receipt, total, inventory update, detail, mobile-width receipt draft and cancellation');
+  await l.getByText('112',{exact:true}).waitFor();
+  console.log('PASS order 100, partial 70, balance 30, over-receipt disabled, stock 112 including prior 10 and 2 bonus');
+  console.log('PASS invoice components, initial and later payments, dealer balance, direct purchase receipt, total, inventory update, detail, mobile-width receipt draft and cancellation');
 } catch(e) { await onFailure(page,dataRoot,e); }
 finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }

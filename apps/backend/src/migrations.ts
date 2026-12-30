@@ -345,4 +345,26 @@ CREATE TABLE order_items (
 ALTER TABLE purchases ADD COLUMN order_id TEXT REFERENCES purchase_orders(id);
 CREATE INDEX purchases_order ON purchases(order_id);`,
   },
+  {
+    version: 11,
+    name: 'invoice-components-and-dealer-payments',
+    sql: `ALTER TABLE purchase_items ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0 CHECK(bonus>=0);
+ALTER TABLE purchase_items ADD COLUMN discount INTEGER NOT NULL DEFAULT 0 CHECK(discount>=0 AND discount<=total_paise);
+ALTER TABLE purchase_items ADD COLUMN freight INTEGER NOT NULL DEFAULT 0 CHECK(freight>=0);
+ALTER TABLE purchase_items ADD COLUMN cgst INTEGER NOT NULL DEFAULT 0 CHECK(cgst>=0);
+ALTER TABLE purchase_items ADD COLUMN sgst INTEGER NOT NULL DEFAULT 0 CHECK(sgst>=0);
+ALTER TABLE purchase_items ADD COLUMN igst INTEGER NOT NULL DEFAULT 0 CHECK(igst>=0);
+ALTER TABLE purchase_items ADD COLUMN hsn TEXT NOT NULL DEFAULT '';
+CREATE TABLE supplier_payments (
+  id TEXT PRIMARY KEY, store_id TEXT NOT NULL REFERENCES stores(id),
+  purchase_id TEXT NOT NULL REFERENCES purchases(id),
+  request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK(mode IN ('cash','bank','upi')), reference TEXT NOT NULL,
+  UNIQUE(store_id,request_id)
+) STRICT;
+CREATE INDEX payments_invoice ON supplier_payments(purchase_id);
+CREATE INDEX supplier_statement ON journal_lines(supplier_id,account,id);
+CREATE TRIGGER payment_no_update BEFORE UPDATE ON supplier_payments BEGIN SELECT RAISE(ABORT,'immutable payment'); END;
+CREATE TRIGGER payment_no_delete BEFORE DELETE ON supplier_payments BEGIN SELECT RAISE(ABORT,'immutable payment'); END;`,
+  },
 ];

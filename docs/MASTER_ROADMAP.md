@@ -1,10 +1,10 @@
 # Garment Store Management System
-## Master Development Specification V1.11 — Local-First Desktop & Mobile, Professional UI Edition
+## Master Development Specification V1.12 — Local-First Desktop & Mobile, Professional UI Edition
 
-**Baseline:** 29 December 2026 | **Status:** Baseline requirements plus approved UI upgrade; see PROJECT_STATUS.md for actual implementation progress.  
+**Baseline:** 29 December 2026 | **Status:** Includes the approved UI upgrade and 30 December 2026 Windows repair requirement. See PROJECT_STATUS.md for actual implementation progress.
 **Purpose:** A complete, installable retail management system for small Indian garment stores, with no mandatory cloud expenditure and no technical setup required by the shopkeeper. This specification is the source of truth for Codex, Claude Code and human developers. English is used for technical precision; the application supports Hindi and English.
 
-> V1.11 is the **documentation version**, independent of application release numbers. V1.10 is preserved in Git history. App development began at M00; continue from the latest verified milestone as recorded in PROJECT_STATUS.md. Preserve this baseline and all future revisions.
+> V1.12 is the **documentation version**, independent of application release numbers. V1.10 and V1.11 are preserved in Git history. App development began at M00; continue from the latest verified milestone as recorded in PROJECT_STATUS.md. Preserve this baseline and all future revisions.
 
 ## 1. Final scope and decisions
 
@@ -112,6 +112,7 @@ IDs are permanent; features are Planned unless recorded otherwise in PROJECT_STA
 | F31 | Future multi-branch, transfer, consolidated dashboard, iOS, optional one-time licensing / commercial distribution | Deferred; no SaaS or cloud prerequisite |
 | F32 | AI-independent maintenance, versioned documentation/release, status/test evidence | Codex/Claude handoff reads same spec and continues correct milestone |
 | F33 | Professional lightweight, branded, responsive and accessible UI design system: centralized MUI theme, light/dark/system, navigation, reusable components, modern dashboard and catalog, consistent future screens | M02.1 UI acceptance T26–T30; actual screenshots, accurate data and permission-preserving regression |
+| F34 | Offline Windows repair by rerunning the same Setup.exe under the original account | No manual uninstall. Restore missing or damaged program files and keep shop data, accounts, backups and shortcut. Database corruption requires separate recovery. |
 
 ## 5. Domain rules and transaction invariants
 
@@ -273,7 +274,7 @@ Document versions independent from app versions. Milestones below define order; 
 | M08 | v0.8.0 | F20 F21 F22 F23 F24: cash, expense, GST reviewed configuration, reports, optional profit | Balanced accounts, authorized exports/reports, accountant review gate |
 | M09 | v0.9.0 | F25 F13 F14 F24 F29: full Android live POS, QR, discovery, notifications, print relay, disconnect handling | Real devices pair & bill; desktop/mobile same stock, no duplicate sale |
 | M10 | v0.10.0 | F26 F29: automatic backups, full restore, CSVs, offline phone viewer, encryption | Clean PC restore, validate CSV corruption, outside-LAN offline read-only |
-| M11 | v1.0.0-rc.1 | All mandatory IDs: installer/update, security/perf, Hindi/English, regression, supported printers; optional BT/Wi-Fi if validated | Physical UAT, clean upgrade/restore, signed/checksummed artifacts and documented limits |
+| M11 | v1.0.0-rc.1 | All mandatory IDs including F34/T31: installer/update, security/perf, Hindi/English, regression, supported printers; optional BT/Wi-Fi if validated | Physical UAT, clean upgrade/restore, signed/checksummed artifacts and documented limits |
 | M12 | v1.0.0 | Single-store production release; EXE and APK, documentation, supported hardware list | No unresolved release-blocking issue; user approves deployment |
 | M13 | v1.x | Advanced staff attendance/salary, loyalty, reorder analytics, wholesale/seasonal refinements, optional BT/LAN printer models; complete deferred features | Feature-specific automated + device tests |
 | M14 | v2.x+ | F31 branch transfers/reports, optional iOS, commercial offline license packaging | Explicit user approval; keep local-first and preserve data compatibility |
@@ -312,6 +313,7 @@ Mark Not Run until actually executed. Unit tests for money/tax, pricing, state t
 | T24/F30,F29 | 4/8GB machines, representative large catalog, concurrent clients; startup and invoice latency measured, disk-full/crash recovery |
 | T25/F01,F02,F23 | Hindi/English, desktop/mobile responsive, keyboard scanner, settings/permissions, print preview and valid empty/error states |
 | T26–T30/F33 | Professional UI design system and regression, screenshot, accessibility and offline build gates; detailed scenarios in §16 |
+| T31/F34,F30,F26 | Damage app.asar on a disposable installed copy. Rerun the same offline Setup without a manual uninstall, verify restored program hash, retained database and backups, shortcut, old sign-in and saved data. Never initialize a replacement shop as a repair step. |
 
 ## 14. Developer operating rules and start instruction
 
@@ -337,6 +339,7 @@ Mark Not Run until actually executed. Unit tests for money/tax, pricing, state t
 | V1.9 | Separate four-digit PIN each opening |
 | V1.10 | Tool-independent Codex + Claude Code startup specification; cumulative source of truth |
 | V1.11 | Owner-approved professional UI & UX design system, F33 and M02.1/v0.2.1 before M03; baseline preserved |
+| V1.12 | Owner request 30 December 2026. F34 and T31 add same-version Windows repair to the M11 acceptance gate and M12 release checklist. |
 
 Release deliverables: versioned Windows offline Setup.exe, Android APK (optional AAB later), checksum and signature information, supported device/printer list; installation/update/restore guides for nontechnical owner; CSV templates, example data, backup/restore instructions, test evidence, changelog, known issues, source and migration history. No cloud or subscription required. This specification does not itself prove implementation or testing; refer to actual repository status and test evidence. V1.11 adds planned UI changes only; no UI code or installer is changed by this revision.
 

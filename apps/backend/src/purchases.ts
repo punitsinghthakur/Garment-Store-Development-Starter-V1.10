@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { STOCK_PAGE_SIZE, type NewOrder, type OrderAction, type OrderPage, type PurchaseOrder, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
+import { STOCK_PAGE_SIZE, invoiceLineTotal, type PayInvoice, type DealerLedger, type NewOrder, type OrderAction, type OrderPage, type PurchaseOrder, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
 import type { z } from 'zod';
 import type { Store } from './store';
 
@@ -13,6 +13,9 @@ const variantSelect = `SELECT v.id AS variantId, p.name AS productName, v.sku, c
   LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.store_id=?`;
 const purchaseSelect = `SELECT id, supplier_id AS supplierId, supplier_name AS supplierName, invoice_number AS invoiceNumber,
   invoice_date AS invoiceDate, received_at AS receivedAt, total_paise AS totalPaise, quantity,
+  (SELECT coalesce(sum(j.debit_paise),0) FROM supplier_payments m
+    JOIN journal_entries e ON e.source_type='supplier_payment' AND e.source_id=m.id AND e.store_id=m.store_id
+    JOIN journal_lines j ON j.entry_id=e.id AND j.account='supplier_payable' WHERE m.purchase_id=purchases.id) AS paidPaise,
   (SELECT number FROM purchase_orders WHERE id=purchases.order_id) AS orderNumber FROM purchases`;
 const indiaDate = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
@@ -49,7 +52,8 @@ export class PurchaseService {
     const purchase = this.db.prepare(purchaseSelect + ' WHERE id=? AND store_id=?').get(id, this.storeId(userId)) as PurchaseSummary | undefined;
     if (!purchase) throw new NotFoundException('Purchase not found');
     const lines = this.db.prepare(`SELECT i.id, i.variant_id AS variantId,i.product_name AS productName,i.sku,i.size,i.color,i.quantity,
-      i.unit_cost_paise AS unitCostPaise,i.total_paise AS totalPaise,b.id AS batchId
+      i.unit_cost_paise AS unitCostPaise,i.bonus,i.discount,i.freight,i.cgst,i.sgst,i.igst,i.hsn,
+      i.total_paise-i.discount+i.freight+i.cgst+i.sgst+i.igst AS totalPaise,b.id AS batchId
       FROM purchase_items i JOIN purchase_batches b ON b.purchase_item_id=i.id WHERE i.purchase_id=? ORDER BY i.rowid`).all(id) as PurchaseLine[];
     return { ...purchase, lines };
   }
@@ -122,6 +126,51 @@ export class PurchaseService {
     if (changed) this.store.bump();
     return this.order(id,storeId);
   }
+  ledger(supplierId: string, page: number, userId: string): DealerLedger {
+    const storeId = this.storeId(userId);
+    const from = ` FROM journal_lines j JOIN journal_entries e ON e.id=j.entry_id
+      LEFT JOIN supplier_payments m ON e.source_type='supplier_payment' AND m.id=e.source_id
+      LEFT JOIN purchases p ON p.id=coalesce(m.purchase_id,e.source_id) AND p.store_id=e.store_id
+      WHERE j.account='supplier_payable' AND j.supplier_id=? AND e.store_id=?`;
+    const summary = this.db.prepare('SELECT count(*) AS total,coalesce(sum(credit_paise-debit_paise),0) AS balancePaise'+from)
+      .get(supplierId,storeId) as Pick<DealerLedger,'total'|'balancePaise'>;
+    if (!Number.isSafeInteger(summary.balancePaise)) throw new ConflictException('Balance exceeds supported limit');
+    const items = this.db.prepare(`SELECT j.id,e.at,p.invoice_number AS invoiceNumber,m.mode,m.reference,
+      j.debit_paise AS debit,j.credit_paise AS credit,
+      sum(j.credit_paise-j.debit_paise) OVER (ORDER BY j.id) AS balance`+from+' ORDER BY j.id DESC LIMIT ? OFFSET ?')
+      .all(supplierId,storeId,STOCK_PAGE_SIZE,page*STOCK_PAGE_SIZE) as DealerLedger['items'];
+    return {...summary,items};
+  }
+  pay(id:string, input:PayInvoice, userId:string, actor:string) {
+    const storeId=this.storeId(userId);
+    const created=this.db.transaction(()=>this.postPayment(id,input,storeId,actor))();
+    if (created) this.store.bump();
+    return this.get(id,userId);
+  }
+  // Called inside either the receipt transaction or a standalone payment transaction.
+  private postPayment(id:string, input:PayInvoice, storeId:string, actor:string) {
+    const digest=createHash('sha256').update(JSON.stringify([id,input.payment])).digest('hex');
+    const prior=this.db.prepare('SELECT request_hash FROM supplier_payments WHERE store_id=? AND request_id=?')
+      .pluck().get(storeId,input.requestId);
+    if (prior) {
+      if (prior!==digest) throw new ConflictException('Payment request already used');
+      return false;
+    }
+    const invoice=this.db.prepare(purchaseSelect+' WHERE id=? AND store_id=?').get(id,storeId) as PurchaseSummary|undefined;
+    if (!invoice) throw new NotFoundException('Purchase not found');
+    const {amountPaise,mode,reference}=input.payment;
+    if (amountPaise>invoice.totalPaise-invoice.paidPaise) throw new ConflictException('Payment exceeds invoice balance');
+    const payment=randomUUID(),entry=randomUUID();
+    this.db.prepare('INSERT INTO supplier_payments VALUES(?,?,?,?,?,?,?)')
+      .run(payment,storeId,id,input.requestId,digest,mode,reference);
+    this.db.prepare("INSERT INTO journal_entries VALUES(?,?,'supplier_payment',?,?,?)")
+      .run(entry,storeId,payment,new Date().toISOString(),actor);
+    const post=this.db.prepare('INSERT INTO journal_lines(entry_id,account,supplier_id,debit_paise,credit_paise) VALUES(?,?,?,?,?)');
+    post.run(entry,'supplier_payable',invoice.supplierId,amountPaise,0);
+    post.run(entry,mode==='cash'?'cash':'bank',null,0,amountPaise);
+    this.store.audit(actor,'supplier.payment',payment);
+    return true;
+  }
   confirm(input: ConfirmPurchase, userId: string, actor: string): PurchaseReceipt {
     const storeId = this.storeId(userId);
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
@@ -148,23 +197,26 @@ export class PurchaseService {
       const invoiceKey = input.invoiceNumber.normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
       if (this.db.prepare('SELECT 1 FROM purchases WHERE store_id=? AND supplier_id=? AND invoice_key=?').get(storeId,input.supplierId,invoiceKey))
         throw new ConflictException('This supplier invoice was already received');
-      const total = input.lines.reduce((n,l)=>n + l.quantity*l.unitCostPaise,0);
-      const quantity = input.lines.reduce((n,l)=>n+l.quantity,0);
+      const total = input.lines.reduce((n,l)=>n + invoiceLineTotal(l),0);
+      const quantity = input.lines.reduce((n,l)=>n+l.quantity+(l.bonus ?? 0),0);
       const at = new Date().toISOString(), purchase = randomUUID();
       this.db.prepare(`INSERT INTO purchases(id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,invoice_key,invoice_date,received_at,actor,total_paise,quantity,order_id)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(purchase,storeId,input.supplierId,supplier,input.requestId,digest,input.invoiceNumber,invoiceKey,input.invoiceDate,at,actor,total,quantity,input.orderId ?? null);
       for (const line of input.lines) {
         const v = this.db.prepare(variantSelect + ' WHERE v.id=?').get(storeId,line.variantId) as VariantRow | undefined;
         if (!v?.receivable) throw new BadRequestException('Choose an active product variant');
-        if (v.available + line.quantity > 1_000_000_000) throw new BadRequestException('Stock exceeds supported quantity');
+        const received=line.quantity+(line.bonus ?? 0);
+        if (v.available + received > 1_000_000_000) throw new BadRequestException('Stock exceeds supported quantity');
         const item = randomUUID(), batch = randomUUID();
-        this.db.prepare('INSERT INTO purchase_items VALUES(?,?,?,?,?,?,?,?,?,?)')
-          .run(item,purchase,v.variantId,v.productName,v.sku,v.size,v.color,line.quantity,line.unitCostPaise,line.quantity*line.unitCostPaise);
-        this.db.prepare('INSERT INTO purchase_batches VALUES(?,?,?,?,?)').run(batch,item,v.variantId,line.quantity,line.quantity);
+        const hsn=this.db.prepare('SELECT p.hsn FROM products p JOIN variants v ON v.product_id=p.id WHERE v.id=?').pluck().get(v.variantId);
+        this.db.prepare('INSERT INTO purchase_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(item,purchase,v.variantId,v.productName,v.sku,v.size,v.color,line.quantity,line.unitCostPaise,line.quantity*line.unitCostPaise,
+            line.bonus ?? 0,line.discount ?? 0,line.freight ?? 0,line.cgst ?? 0,line.sgst ?? 0,line.igst ?? 0,hsn);
+        this.db.prepare('INSERT INTO purchase_batches VALUES(?,?,?,?,?)').run(batch,item,v.variantId,received,received);
         this.db.prepare(`INSERT INTO inventory_balances VALUES(?,?,?)
-          ON CONFLICT(store_id,variant_id) DO UPDATE SET available_quantity=available_quantity+excluded.available_quantity`).run(storeId,v.variantId,line.quantity);
+          ON CONFLICT(store_id,variant_id) DO UPDATE SET available_quantity=available_quantity+excluded.available_quantity`).run(storeId,v.variantId,received);
         this.db.prepare(`INSERT INTO stock_movements(store_id,variant_id,batch_id,source_type,source_id,bucket,quantity,at,actor)
-          VALUES(?,?,?,'purchase',?,'available',?,?,?)`).run(storeId,v.variantId,batch,item,line.quantity,at,actor);
+          VALUES(?,?,?,'purchase',?,'available',?,?,?)`).run(storeId,v.variantId,batch,item,received,at,actor);
       }
       const entry = randomUUID();
       this.db.prepare("INSERT INTO journal_entries VALUES(?,?,'purchase',?,?,?)").run(entry,storeId,purchase,at,actor);
@@ -172,6 +224,7 @@ export class PurchaseService {
       posting.run(entry,'inventory',null,total,0);
       posting.run(entry,'supplier_payable',input.supplierId,0,total);
       this.store.audit(actor,'purchase.confirm',purchase);
+      if (input.payment) this.postPayment(purchase,{requestId:'receipt:'+purchase,payment:input.payment},storeId,actor);
       created = true;
       return purchase;
     })();

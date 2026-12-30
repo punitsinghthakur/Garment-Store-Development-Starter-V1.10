@@ -37,7 +37,7 @@ import {
   DEFAULT_LAN_PORT,
   isAdministrator,
   supplierQuerySchema,
-  confirmPurchaseSchema, orderSchema, orderActionSchema,
+  payInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
   stockQuerySchema,
   createSupplierSchema,
   updateSupplierSchema,
@@ -207,6 +207,20 @@ class ApiController {
     this.dealerAdmin(req);
     if (!this.viewer(req).can('cost.view')) throw new ForbiddenException('Purchase cost access is required');
   }
+  private paymentAdmin(req: Req) {
+    this.purchaseAdmin(req);
+    if (!this.viewer(req).can('accounts.manage')) throw new ForbiddenException();
+  }
+  @Allow('device') @Needs('purchases.manage') @Get('suppliers/:id/ledger')
+  supplierLedger(@Param('id') id:string, @Query(new Zod(stockQuerySchema)) q:z.infer<typeof stockQuerySchema>, @Req() req:Req) {
+    this.paymentAdmin(req);
+    return this.purchases.ledger(id,q.page,req.user.id);
+  }
+  @Allow('device') @Needs('purchases.manage') @Post('purchases/:id/payments')
+  payInvoice(@Param('id') id:string, @Body(new Zod(payInvoiceSchema)) b:z.infer<typeof payInvoiceSchema>, @Req() req:Req) {
+    this.paymentAdmin(req);
+    return this.purchases.pay(id,b,req.user.id,req.actor);
+  }
   @Allow('device') @Needs('purchases.manage') @Get('purchase-orders')
   orders(@Query(new Zod(stockQuerySchema)) q: z.infer<typeof stockQuerySchema>, @Req() req: Req) {
     this.purchaseAdmin(req);
@@ -235,6 +249,7 @@ class ApiController {
   @Allow('device') @Needs('purchases.manage') @Post('purchases')
   confirmPurchase(@Body(new Zod(confirmPurchaseSchema)) b: z.infer<typeof confirmPurchaseSchema>, @Req() req: Req) {
     this.purchaseAdmin(req);
+    if (b.payment) this.paymentAdmin(req);
     return this.purchases.confirm(b,req.user.id,req.actor);
   }
 
