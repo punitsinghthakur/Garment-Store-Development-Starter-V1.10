@@ -14,7 +14,9 @@ Branch `m03-purchase-stock`, on top of `mobile-trial/m03-purchase-stock` (88cfa9
 - [x] Results on the developer PC: verify 63 tests, lint, typecheck; e2e dealers, purchases, access (8), catalog (8), ui look (7) and widths (4) pass. After the last label fix, lint, typecheck, dealers and ui widths were rerun; the others were not.
 - [x] Upgrade: the real v0.2.0 program made a shop (database version 4), the packaged alpha.3 opened it with sign-in and data kept, a backup made before migration, and 14 desktop checks passed. First screen 10.7 s, 534 MB. It ran the unpacked programs in a temporary folder.
 - [x] Installer `artifacts/v0.3.0-alpha.3/GarmentStorePOC-Setup-0.3.0-alpha.3-x64.exe` (unsigned), SHA-256 `68213636a34f24e7cd55457456cda8189d91d90bd56ab21f9ff5d4a567374f79`.
-- [ ] Not Run: running the setup EXE itself (v0.2.0 is installed on this PC with the owner's trial shop), separate v0.2.0 to v0.2.1 upgrade run to completion, LAN pairing check on alpha.3, clean PC, 4 GB PC, Android, paper printer, USB scanner, camera.
+- [x] The owner installed alpha.3 over v0.2.0 on this PC on 2026-12-30; app.log shows it started (5.1 s).
+- [x] Owner report "change password not working": the function works, but the form gave no reason for a disabled Save. Fixed after alpha.3 (not in that EXE); verify 63 tests and e2e access (9) pass.
+- [ ] Not Run: separate v0.2.0 to v0.2.1 upgrade run to completion, LAN pairing check on alpha.3, clean PC, 4 GB PC, Android, paper printer, USB scanner, camera.
 - Next, after owner review: rest of M03 — purchase orders with partial receipt (F07, T04), then discount, freight, bonus and GST split on receipts (F08, F22), dealer statement (F19).
 
 ## Mobile trial — M03/F08/F09/F19 (alpha.2)

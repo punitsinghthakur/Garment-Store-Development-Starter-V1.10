@@ -194,7 +194,7 @@ function Audit() {
   );
 }
 
-function SecretForm({ path, field, check, type }: { path: string; field: string; check(v: string): boolean; type: TextKey }) {
+function SecretForm({ path, field, check, type, rule }: { path: string; field: string; check(v: string): boolean; type: TextKey; rule: TextKey }) {
   const t = useT();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -203,10 +203,13 @@ function SecretForm({ path, field, check, type }: { path: string; field: string;
   return (
     <Stack spacing={2} component="form" onSubmit={(e: React.FormEvent) => {
       e.preventDefault();
-      save.mutate({ currentPassword: current, [field]: next }, { onSettled: () => { setCurrent(''); setNext(''); setAgain(''); } });
+      save.mutate({ currentPassword: current, [field]: next }, {
+        onSuccess: () => { setNext(''); setAgain(''); },
+        onSettled: () => setCurrent(''),
+      });
     }}>
       <PasswordField label={t('currentPassword')} value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
-      <PasswordField label={t(type)} value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
+      <PasswordField label={t(type)} value={next} autoComplete="new-password" helperText={t(rule)} error={!!next && !check(next)} onChange={(e) => setNext(e.target.value)} />
       <PasswordField label={`${t(type)} (2)`} value={again} autoComplete="new-password" error={!!again && again !== next} helperText={again && again !== next ? t('mismatch') : ''} onChange={(e) => setAgain(e.target.value)} />
       <Result save={save} />
       <Button type="submit" variant="contained" disabled={!current || !check(next) || next !== again || save.isPending}>{t('save')}</Button>
@@ -238,9 +241,9 @@ function Account() {
   return (
     <Stack spacing={2}>
       <Section title={t('appearance')} icon="sun"><ThemeSwitch /></Section>
-      <Section title={t('changePassword')} icon="lock"><SecretForm path="/auth/password" field="newPassword" type="newPassword" check={(v) => passwordSchema.safeParse(v).success} /></Section>
+      <Section title={t('changePassword')} icon="lock"><SecretForm path="/auth/password" field="newPassword" type="newPassword" rule="passwordRule" check={(v) => passwordSchema.safeParse(v).success} /></Section>
       {user && isAdministrator(user.role) && platform.kind === 'desktop' && (
-        <Section title={t('changePin')} icon="shield"><SecretForm path="/auth/admin-pin" field="pin" type="pin" check={(v) => pinSchema.safeParse(v).success} /></Section>
+        <Section title={t('changePin')} icon="shield"><SecretForm path="/auth/admin-pin" field="pin" type="pin" rule="pinDigits" check={(v) => pinSchema.safeParse(v).success} /></Section>
       )}
       {user?.role === 'owner' && platform.kind === 'desktop' && <Section title={t('recoveryNew')} icon="lock"><RecoveryForm /></Section>}
     </Stack>

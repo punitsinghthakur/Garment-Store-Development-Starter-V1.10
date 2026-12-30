@@ -122,6 +122,7 @@ const text = {
   back: ['Back', 'वापस'],
   done: ['Continue', 'आगे बढ़ें'],
   pin: ['Dealer PIN (4 digits)', 'डीलर PIN (4 अंक)'],
+  pinDigits: ['Exactly 4 digits', 'ठीक 4 अंक'],
   pinRule: ['Separate from the password; opens dealer details', 'पासवर्ड से अलग; डीलर की जानकारी खोलता है'],
   signIn: ['Sign in', 'साइन इन'],
   signOut: ['Sign out', 'साइन आउट'],

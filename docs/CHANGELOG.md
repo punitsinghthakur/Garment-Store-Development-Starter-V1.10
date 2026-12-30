@@ -23,6 +23,9 @@ Consolidated first persistent development package; code and hardware tests not s
 Earlier versions are historical chat decisions, not claimed to be existing saved releases. This baseline adds explicit conservative implementation decisions (read-only offline mobile mode, PIN grants, transaction and recovery rules) to make the project executable. Future revisions must preserve this document in history and record changes with user authorization.
 
 ## Application releases
+### Unreleased — after v0.3.0-alpha.3
+Change password and dealer PIN forms show their rule instead of only disabling Save, and keep the new value when the current password was wrong. Reported by the owner on alpha.3.
+
 ### v0.3.0-alpha.3 — 2026-12-30 — M03 PC review (local, unpublished)
 Review fixes for the mobile trial: corrected dealer details are no longer dropped when a save is retried, a typed receipt is not lost by a stray click or Escape, readable secondary text, Hindi layout and wording on the dealer page. Test fix for backups in upgraded shops. No database change after migration 7. Upgrade of a real v0.2.0 shop tested. Evidence: PROJECT_STATUS.md.
 
