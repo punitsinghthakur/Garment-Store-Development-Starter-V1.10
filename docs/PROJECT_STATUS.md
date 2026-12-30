@@ -1,9 +1,19 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M04 in progress (v0.4.0-alpha.1, local branch `m04-stock-alerts`)**. Next gate is owner review of variant stock limits on the test PC.
+Current milestone: **M04 in progress (v0.4.0-alpha.2, local branch `m04-stock-alerts`)**. Next gate is owner review of in-app stock alerts on the test PC.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Stock alerts and daily summaries (v0.4.0-alpha.2, 2026-12-30)
+- [x] Owner requested continuing from alpha.1. F10/F24 migration 16 opens one alert per active variant below its configured minimum. A variant override takes precedence over the product minimum. An unconfigured zero still shows out of stock in Inventory without generating an alert. Balance, product, variant and rule writes update alerts in their own transaction. A closed alert keeps its original quantity and minimum. Another shortage creates a new alert.
+- [x] T07 covers changing severity, receipt replenishment, rule reset, recurrence, transaction rollback, archive, simulated paired read, permission denial, duplicate suppression and restart with two pending items. The local server checks at startup and every minute. Default reminder time is fixed at 09:00 shop time. Catch-up takes the latest due day only, excluding resolved alerts. Home and Stock display the active count and daily reminder in the connected app. Stock also retains resolved history. No OS push.
+- [x] Corrected a stale Home trial notice and restored refresh on other clients after a stock limit changes. Screenshots show [Home](screenshots/v0.4.0-alpha.2/stock-alert-home.png), [active alert at phone width](screenshots/v0.4.0-alpha.2/active-alert-phone.png) and [resolved history](screenshots/v0.4.0-alpha.2/resolved-alert-desktop.png).
+- [x] Node 24 `scripts/verify.mjs test --maxWorkers=2` passed 81/81 in 10 files. Typecheck and lint passed. Electron purchases, UI (9), dealers, catalog (8 including 5,000 variants) and access (9) passed. UI regression covered Hindi and English at 360–1920 px. The first packaging run was stopped to correct the trial notice. Rebuilt locally with compression level 3.
+- [x] Unpacked v0.4.0-alpha.1 → alpha.2 passed 14 desktop checks and pre-migration backup. Unsigned `artifacts/v0.4.0-alpha.2/GarmentStorePOC-Setup-0.4.0-alpha.2-x64.exe` SHA-256 verified `bdde84db7a219fae822694594e938c7a1b9f37f01643a6b206029aa763066f4d`.
+- [x] Verified test shop backup before local installation. Login screen appeared in 5.6 s, schema 16 integrity and foreign keys passed, 10 products, one receipt, one dealer and one user retained. Installed EXE passed active alert, Home, resolved history and purchase tests in a temporary synthetic shop.
+- [ ] Not Run for alpha.2 — GitHub Actions, physical Android, actual LAN pairing, camera, barcode hardware, paper printer, clean/4 GB PC, overnight observation and accountant review.
+- [ ] Owner PC review of Home, Stock and resolved alerts. M04 still includes snooze, schedule settings, category and bulk rules, reorder drafts and stock reconciliation/adjustments.
 
 ## Variant stock limits (v0.4.0-alpha.1, 2026-12-30)
 - [x] Owner confirmed the alpha.9 PC review and requested M04. F10 migration 15 stores versioned limits per store and variant. In Stock → Inventory select **Stock limits** with stock.manage. Enter whole pieces with 0 ≤ critical < minimum ≤ target ≤ 100,000. Reset restores the product minimum where available. A variant without limits shows no limit set at positive quantities. Zero always shows out of stock.

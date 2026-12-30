@@ -1,3 +1,4 @@
+import { runStockReminders, readStockAlerts } from './stock-alerts';
 import 'reflect-metadata';
 import {
   BadRequestException,
@@ -38,7 +39,7 @@ import {
   isAdministrator,
   supplierQuerySchema,
   payInvoiceSchema, linkInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
-  stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
+  alertQuerySchema, stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
   createSupplierSchema,
   updateSupplierSchema,
   addBarcodeSchema,
@@ -199,6 +200,10 @@ class ApiController {
     return this.suppliers.update(id, input, req.user.id, req.actor);
   }
 
+  @Allow('device') @Needs('stock.view','stock.manage') @Get('stock-alerts')
+  stockAlerts(@Query(new Zod(alertQuerySchema)) query:z.infer<typeof alertQuerySchema>, @Req() req:Req) {
+    return readStockAlerts(this.store,req.user.id,query.page,!!query.closed);
+  }
   @Allow('device') @Needs('stock.view','stock.manage') @Get('inventory')
   inventory(@Query(new Zod(inventoryQuerySchema)) q: z.infer<typeof inventoryQuerySchema>, @Req() req: Req) {
     return this.purchases.stock(q, req.user.id);
@@ -612,6 +617,7 @@ export async function startBackend(options: BackendOptions) {
   const store = await Store.open(options.dataDir);
   try {
     if (!store.setting('server_id')) store.setSetting('server_id', randomUUID());
+    runStockReminders(store);
     const samples = new SampleService(store);
     const prints = new PrintService(store, samples);
     const pairing = new PairingService(store);
@@ -650,12 +656,18 @@ export async function startBackend(options: BackendOptions) {
       local.listen(0, '127.0.0.1', resolve);
     });
     if (store.setting('lan_enabled') === 'true') await lan.enable();
+    const reminders=setInterval(()=>{
+      try { runStockReminders(store); }
+      catch (error) { console.error('Stock reminder check failed',error); }
+    },60_000);
+    reminders.unref();
     return {
       port: (local.address() as AddressInfo).port,
       store,
       prints,
       lan,
       async close() {
+        clearInterval(reminders);
         await lan.disable();
         local.closeAllConnections();
         await new Promise((r) => local.close(r));

@@ -1,5 +1,10 @@
 # Documentation and application changelog
 
+## 2026-12-30 — v0.4.0-alpha.2 (branch build, unreleased)
+- F10/F24 migration 16. Home and Stock show alerts when an active variant falls below its configured minimum. Replenishment to the minimum closes the alert. Stock retains resolved history. Variants without a minimum can still show out of stock in Inventory.
+- The local server schedules one in-app summary at 09:00 shop time. After downtime it catches up the latest due day for shortages still open. No cloud or OS push.
+- Fixed refresh of connected clients when another user changes a stock limit.
+
 ## 2026-12-30 — v0.4.0-alpha.1 (branch build, unreleased)
 - GitHub CI 52765263331 and Windows installer 52765263018 passed on 7958bf9.
 - Started M04 after owner PC review. F10 migration 15 records versioned stock limits per store and variant. Users with stock.manage can set minimum, critical and target quantities or restore the product setting.

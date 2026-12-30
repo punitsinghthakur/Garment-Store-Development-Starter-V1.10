@@ -49,7 +49,7 @@ export class PurchaseService {
   }
   setRule(id:string, input:StockRule, userId:string, actor:string) {
     const storeId=this.storeId(userId);
-    return this.db.transaction(()=>{
+    const result=this.db.transaction(()=>{
       const variant=this.db.prepare(variantSelect+' WHERE v.id=?').get(storeId,id) as VariantRow|undefined;
       if (!variant?.receivable) throw new NotFoundException('Active variant required');
       const previous=this.db.prepare('SELECT version,minimum,critical,target FROM stock_rules WHERE store_id=? AND variant_id=? ORDER BY version DESC LIMIT 1')
@@ -57,13 +57,15 @@ export class PurchaseService {
       const {minimum=null,critical=null,target=null}=input.limits??{};
       const version=previous?.version??0;
       if (previous && previous.minimum===minimum && previous.critical===critical && previous.target===target)
-        return {version};
+        return {version,changed:false};
       if (version!==input.version) throw new ConflictException('Stock limits changed. Reopen the form.');
       this.db.prepare('INSERT INTO stock_rules VALUES(?,?,?,?,?,?,?,?)')
         .run(storeId,id,version+1,minimum,critical,target,actor,new Date().toISOString());
       this.store.audit(actor,'stock.rule',id);
-      return {version:version+1};
+      return {version:version+1,changed:true};
     })();
+    if (result.changed) this.store.bump();
+    return {version:result.version};
   }
   stock(q: Query & {attention?:'1'}, userId: string): StockPage {
     const storeId = this.storeId(userId);

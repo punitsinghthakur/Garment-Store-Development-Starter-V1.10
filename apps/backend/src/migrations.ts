@@ -1,3 +1,4 @@
+import { stockAlertMigration } from './stock-alert-migration';
 export interface Migration {
   version: number;
   name: string;
@@ -473,4 +474,5 @@ CREATE VIEW valued_purchase_items AS
 CREATE TRIGGER stock_rules_no_update BEFORE UPDATE ON stock_rules BEGIN SELECT RAISE(ABORT,'immutable rule'); END;
 CREATE TRIGGER stock_rules_no_delete BEFORE DELETE ON stock_rules BEGIN SELECT RAISE(ABORT,'immutable rule'); END;`,
   },
+  { version: 16, name: 'stock-alerts', sql: stockAlertMigration },
 ];

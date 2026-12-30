@@ -21,6 +21,15 @@ export interface StockItem {
   variantId: string; productName: string; sku: string; size: string; color: string;
   available: number; receivable: boolean;
 }
+export const alertQuerySchema = stockQuerySchema.pick({page:true}).extend({ closed: z.literal('1').optional() });
+export interface StockAlert {
+  id:number; productName:string; sku:string; size:string; color:string;
+  openedAt:string; closedAt:string|null; quantity:number; minimum:number;
+  level:'out'|'critical'|'low'|'closed';
+}
+export interface StockAlerts {
+  active:number; closed:number; reminders:number; day:string; timezone:string; items:StockAlert[];
+}
 export interface StockPage { items: StockItem[]; total: number }
 export const purchaseLineSchema = z.object({
   variantId: z.string().min(1).max(64),

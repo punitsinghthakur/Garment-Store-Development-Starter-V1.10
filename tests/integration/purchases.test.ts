@@ -1,3 +1,4 @@
+import { runStockReminders, readStockAlerts } from '../../apps/backend/src/stock-alerts';
 import { encode } from 'jpeg-js';
 import { expect, test } from 'vitest';
 import type { ConfirmPurchase, Product, Supplier } from '@garment/contracts';
@@ -70,6 +71,9 @@ test('purchase data stays admin-only; permitted stock reads contain no supplier 
   const {phone}=await paired(b);
   expect((await pinned(phone,'GET','/inventory?q=TRIAL-L')).body.items[0].available).toBe(10);
   expect((await pinned(phone,'GET','/purchases/'+made.body.id)).status).toBe(200);
+  const update=await b.desktop('PUT','/inventory/'+receipt.lines[1].variantId+'/rule',{version:0,limits:{minimum:10,critical:3,target:20}});
+  expect(update.status).toBe(200);
+  expect((await pinned(phone,'GET','/stock-alerts')).body).toMatchObject({active:1,items:[{level:'low',quantity:5}]});
   for(const role of ['cashier','manager','staff'] as const){
     const user=await addUser(b,role);
     const stock=await user.as('GET','/inventory');
@@ -85,6 +89,7 @@ test('purchase data stays admin-only; permitted stock reads contain no supplier 
   const admin=await addUser(b,'admin');
   expect((await admin.as('GET','/purchases')).status).toBe(200);
   expect((await b.desktop('GET','/inventory',undefined,TOKEN,'')).status).toBe(401);
+  expect((await b.desktop('GET','/stock-alerts',undefined,TOKEN,'')).status).toBe(401);
 });
 
 test('the product table shows stock and last purchase price; the dealer needs the PIN each time', async () => {
@@ -339,7 +344,9 @@ test('T07 variant thresholds follow receipts and survive restart, reset and stal
   expect((await cashier.as('PUT',path,rule)).status).toBe(403);
   for(const change of [{critical:10},{critical:-1},{minimum:0},{target:9},{minimum:5.5}])
     expect((await b.desktop('PUT',path,{...rule,limits:{...limits,...change}})).status).toBe(400);
+  const revision=b.store.revision;
   for(let i=0;i<2;i++) expect((await b.desktop('PUT',path,rule)).body).toEqual({version:1});
+  expect(b.store.revision).toBe(revision+1);
   expect(b.store.db.prepare('SELECT count(*) FROM stock_rules').pluck().get()).toBe(1);
   expect((await b.desktop('PUT',path,{version:0,limits:null})).status).toBe(409);
   const search='/inventory?q=TRIAL-L';
@@ -357,4 +364,67 @@ test('T07 variant thresholds follow receipts and survive restart, reset and stal
   expect((await reopened.desktop('PUT',path,{version:1,limits:null})).body).toEqual({version:2});
   expect((await reopened.desktop('GET',search)).body.items[0]).toMatchObject({minimum:12,critical:null,target:null,level:'low'});
   expect(()=>reopened.store.db.exec('DELETE FROM stock_rules')).toThrow(/immutable/);
+});
+
+test('T07 one active shortage through low and critical, daily deduplication, closure and recurrence',async()=>{
+  const b=await start(),{first,receipt}=await seed(b);
+  const db=b.store.db;
+  const user=db.prepare('SELECT id FROM users LIMIT 1').pluck().get() as string;
+  const alerts=async()=>(await b.desktop('GET','/stock-alerts')).body;
+  const cashier=await addUser(b,'cashier');
+  await b.desktop('PUT','/roles/cashier',{permissions:['audit.view']});
+  expect((await cashier.as('GET','/stock-alerts')).status).toBe(403);
+  expect((await alerts()).active).toBe(0);
+  const path='/inventory/'+first.id+'/rule';
+  const limits={minimum:10,critical:3,target:20};
+  expect((await b.desktop('PUT',path,{version:0,limits})).status).toBe(200);
+  const opened=await alerts();
+  expect(opened).toMatchObject({active:1,items:[{sku:'TRIAL-L',quantity:0,level:'out'}]});
+  const id=opened.items[0].id;
+  const receive=(quantity:number)=>b.desktop('POST','/purchases',{...receipt,requestId:'alert-receive-'+quantity,
+    invoiceNumber:'INV-'+quantity,lines:[{...receipt.lines[0],quantity}]});
+  expect((await receive(3)).status).toBe(201);
+  expect((await alerts()).items[0]).toMatchObject({id,quantity:3,level:'critical'});
+  expect((await receive(4)).status).toBe(201);
+  expect((await alerts()).items[0]).toMatchObject({id,quantity:7,level:'low'});
+  const tick=(iso:string)=>{
+    const now=new Date(iso);
+    runStockReminders(b.store,now);
+    return readStockAlerts(b.store,user,0,false,now);
+  };
+  db.prepare('UPDATE stock_alerts SET opened_at=?').run('2031-04-02T02:00:00.000Z');
+  expect(tick('2031-04-02T03:29:59Z').reminders).toBe(0);
+  expect(tick('2031-04-02T03:30:00Z')).toMatchObject({day:'2031-04-02',reminders:1});
+  expect(tick('2031-04-02T06:00:00Z').reminders).toBe(1);
+  expect(tick('2031-04-03T03:30:00Z').reminders).toBe(1);
+  expect(db.prepare('SELECT count(*) FROM stock_daily').pluck().get()).toBe(2);
+  expect((await receive(5)).status).toBe(201);
+  expect(tick('2031-04-04T03:30:00Z')).toMatchObject({active:0,closed:1,reminders:0});
+  expect(db.prepare('SELECT count(*) FROM stock_daily').pluck().get()).toBe(2);
+  expect((await b.desktop('GET','/stock-alerts?closed=1')).body.items[0]).toMatchObject({id,level:'closed',quantity:0,minimum:10});
+  expect((await b.desktop('PUT',path,{version:1,limits:{...limits,minimum:13}})).status).toBe(200);
+  expect((await alerts()).items[0].id).not.toBe(id);
+  expect((await b.desktop('PUT',path,{version:2,limits:null})).status).toBe(200);
+  expect(await alerts()).toMatchObject({active:0,closed:2});
+});
+
+test('T07 startup catches up only the latest daily list and respects product archive and rollback',async()=>{
+  const dir=tempDir(),b=await start(dir);
+  await seed(b);
+  const db=b.store.db;
+  db.exec('UPDATE products SET low_stock=10');
+  db.prepare('UPDATE stock_alerts SET opened_at=?').run('2020-01-01T00:00:00.000Z');
+  await b.close();
+  const next=await start(dir);
+  const alerts=async()=>(await next.desktop('GET','/stock-alerts')).body;
+  expect(await alerts()).toMatchObject({active:2,reminders:2});
+  runStockReminders(next.store);
+  expect(next.store.db.prepare('SELECT count(*) FROM stock_daily').pluck().get()).toBe(1);
+  expect(JSON.stringify(await alerts())).not.toMatch(/cost|supplier|dealer|price/i);
+  next.store.db.exec('BEGIN; UPDATE products SET active=0; ROLLBACK');
+  expect((await alerts()).active).toBe(2);
+  next.store.db.exec('UPDATE products SET active=0');
+  expect(await alerts()).toMatchObject({active:0,reminders:0,closed:2});
+  next.store.db.exec('UPDATE products SET active=1');
+  expect(await alerts()).toMatchObject({active:2,reminders:0,closed:2});
 });
