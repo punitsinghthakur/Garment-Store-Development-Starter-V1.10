@@ -1,6 +1,7 @@
 # Documentation and application changelog
 
 ## 2026-12-30 — v0.4.0-alpha.3 (branch build, unreleased)
+- GitHub CI 52773785903 and Windows installer 52773785745 passed on df0f2b9.
 - F10/F24 migration 17. Added a daily reminder time, 24-hour snooze, atomic bulk stock limits and suggested quantities for reorder drafts.
 - In Stock, set a shop reminder time or pause one alert for 24 hours. In Inventory, select up to 50 variants to change limits together. Reorder opens an editable purchase draft using target minus available and outstanding sent or confirmed quantities. The user selects the dealer and rate. Saving a draft leaves stock unchanged.
 - Group related features into one alpha. Keep automated CI on pushes and pull requests. Build Windows installers on desktop version batches, version tags or manual request.
