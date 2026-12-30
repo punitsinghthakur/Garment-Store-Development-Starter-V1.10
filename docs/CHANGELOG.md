@@ -1,5 +1,9 @@
 # Documentation and application changelog
 
+## 2026-12-30 — v0.4.0-alpha.4 (branch build, unreleased)
+- F09/F10 migration 18 adds category stock defaults and sellable stock counts. Variant and product settings keep priority.
+- Each confirmed variance records a reason, a movement and the value change using weighted average cost. Shortages consume the oldest batches first. Surplus creates a separate count lot. A first positive balance requires a unit cost and cost permission. A count at the existing balance leaves inventory unchanged.
+
 ## 2026-12-30 — v0.4.0-alpha.3 (branch build, unreleased)
 - GitHub CI 52773785903 and Windows installer 52773785745 passed on df0f2b9.
 - F10/F24 migration 17. Added a daily reminder time, 24-hour snooze, atomic bulk stock limits and suggested quantities for reorder drafts.

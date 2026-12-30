@@ -1,9 +1,14 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M04 in progress (v0.4.0-alpha.3, local branch `m04-stock-alerts`)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
+Current milestone: **M04 in progress (v0.4.0-alpha.4, local branch `m04-stock-alerts`)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Category rules and physical counts (v0.4.0-alpha.4, 2026-12-30)
+- [x] F09/F10 migration 18. Variant limits take precedence over the product minimum, then category defaults. Alert, inventory and reorder queries share the same rules. Stock managers can compare sellable stock against movement and batch totals. Count history includes unchanged counts. Stale counts, inconsistent balances and variances on uninvoiced receipts are rejected.
+- [x] API checkpoint with Node 24. Purchase integration suite passed 20/20 and typecheck passed. Tests cover permission denial, category precedence, conflicting counts, retry, rollback, immutable records, weighted valuation, FIFO and restart.
+- [ ] UI and grouped installer checks pending.
 
 ## Stock controls and reorder drafts (v0.4.0-alpha.3, 2026-12-30)
 - [x] Migration 17 and F10/F24 API checkpoint. Node 24 `scripts/verify.mjs test tests/integration/purchases.test.ts` passed 17/17, including permissions, clock boundaries, snooze and resume, stale writes, atomic bulk rules and expected receipts. No installer for this checkpoint.

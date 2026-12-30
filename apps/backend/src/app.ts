@@ -1,3 +1,4 @@
+import { readCount,recordCount } from './physical-counts';
 import { changeReminder, runStockReminders, readStockAlerts } from './stock-alerts';
 import 'reflect-metadata';
 import {
@@ -39,7 +40,7 @@ import {
   isAdministrator,
   supplierQuerySchema,
   payInvoiceSchema, linkInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
-  bulkRulesSchema, reminderTimeSchema, snoozeSchema, alertQuerySchema, stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
+  physicalCountSchema, bulkRulesSchema, reminderTimeSchema, snoozeSchema, alertQuerySchema, stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
   createSupplierSchema,
   updateSupplierSchema,
   addBarcodeSchema,
@@ -215,6 +216,18 @@ class ApiController {
   @Allow('device') @Needs('stock.manage') @Put('stock-alerts/:id/snooze')
   snooze(@Param('id',ParseIntPipe) id:number,@Body(new Zod(snoozeSchema)) b:z.infer<typeof snoozeSchema>,@Req() req:Req) {
     return changeReminder(this.store,this.purchases.storeId(req.user.id),req.actor,b.version,{alertId:id,paused:b.paused});
+  }
+  @Allow('device') @Needs('stock.manage') @Put('inventory/category/:id')
+  categoryRule(@Param('id') id:string,@Body(new Zod(stockRuleSchema)) input:z.infer<typeof stockRuleSchema>,@Req() req:Req) {
+    return this.purchases.setCategory(id,input,req.user.id,req.actor);
+  }
+  @Allow('device') @Needs('stock.manage') @Get('inventory/:id/count')
+  countSnapshot(@Param('id') id:string,@Req() req:Req) {
+    return readCount(this.store,this.purchases.storeId(req.user.id),id);
+  }
+  @Allow('device') @Needs('stock.manage') @Post('inventory/:id/count')
+  physicalCount(@Param('id') id:string,@Body(new Zod(physicalCountSchema)) input:z.infer<typeof physicalCountSchema>,@Req() req:Req) {
+    return recordCount(this.store,this.purchases.storeId(req.user.id),id,input,req.actor,this.viewer(req).can('cost.view'));
   }
   @Allow('device') @Needs('stock.manage') @Put('inventory/rules')
   setRules(@Body(new Zod(bulkRulesSchema)) b:z.infer<typeof bulkRulesSchema>, @Req() req:Req) {

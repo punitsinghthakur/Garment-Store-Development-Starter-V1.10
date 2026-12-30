@@ -25,7 +25,20 @@ export const reminderTimeSchema=z.object({
 }).strict();
 export const snoozeSchema=z.object({paused:z.boolean(),version:z.number().int().nonnegative()}).strict();
 export interface ReorderSuggestion {available:number; incoming:number; target:number; suggested:number}
+export const physicalCountSchema=z.object({
+  requestId:z.string().uuid(), expected:z.number().int().min(0).max(1_000_000_000),
+  revision:z.string().min(1).max(96), counted:z.number().int().min(0).max(1_000_000_000),
+  reason:z.string().trim().max(240), unitCostPaise:z.number().int().positive().max(MAX_PAISE).optional(),
+}).strict().refine(v=>v.expected===v.counted||!!v.reason);
+export type PhysicalCount=z.infer<typeof physicalCountSchema>;
+export interface CountSummary {
+  available:number; movements:number; batches:number; revision:string; pending:boolean;
+  history:{at:string;expected:number;counted:number;reason:string}[];
+}
 export interface StockItem {
+  categoryId:string|null;categoryName:string|null;categoryVersion:number;
+  categoryMinimum:number|null;categoryCritical:number|null;categoryTarget:number|null;
+  ruleSource:'variant'|'product'|'category'|'unset';
   ruleVersion: number; minimum: number | null; critical: number | null; target: number | null;
   level: 'out' | 'critical' | 'low' | 'normal' | 'unset';
   variantId: string; productName: string; sku: string; size: string; color: string;

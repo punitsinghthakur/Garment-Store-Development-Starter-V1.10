@@ -504,3 +504,88 @@ test('reorder deducts outstanding sent and confirmed pieces once and excludes dr
   await update(other,'cancelled');
   expect((await get()).suggested).toBe(10);
 });
+
+test('category limits feed reorder and alerts while product and variant overrides win',async()=>{
+  const b=await start(),{first,receipt}=await seed(b);
+  await b.desktop('POST','/purchases',receipt);
+  const items=async()=>(await b.desktop('GET','/inventory')).body.items;
+  const path='/inventory/category/'+(await items())[0].categoryId;
+  const limits={minimum:12,critical:6,target:20};
+  const cashier=await addUser(b,'cashier');
+  expect((await cashier.as('PUT',path,{version:0,limits})).status).toBe(403);
+  expect((await b.desktop('PUT',path,{version:0,limits})).status).toBe(200);
+  expect((await b.desktop('GET','/stock-alerts')).body.active).toBe(2);
+  expect((await b.desktop('GET','/inventory/'+first.id+'/reorder')).body.suggested).toBe(10);
+  expect((await b.desktop('PUT',path,{version:0,limits:null})).status).toBe(409);
+  await b.desktop('PUT','/inventory/'+first.id+'/rule',{version:0,limits:{...limits,minimum:8}});
+  expect((await b.desktop('GET','/inventory?attention=1')).body.items).toMatchObject([{level:'critical',ruleSource:'category'}]);
+  b.store.db.exec('UPDATE products SET low_stock=4');
+  expect((await b.desktop('GET','/stock-alerts')).body.active).toBe(0);
+  expect(await items()).toEqual(expect.arrayContaining([expect.objectContaining({ruleSource:'product',target:null}),expect.objectContaining({ruleSource:'variant',minimum:8})]));
+  b.store.db.exec('UPDATE products SET low_stock=NULL');
+  expect((await b.desktop('GET','/stock-alerts')).body.active).toBe(1);
+  await b.desktop('PUT',path,{version:1,limits:null});
+  expect((await b.desktop('GET','/stock-alerts')).body.active).toBe(0);
+});
+
+test('counts reconcile FIFO batches and weighted value, detect stale revisions and reject duplicate changes',async()=>{
+  const dir=tempDir(),b=await start(dir),{first,receipt}=await seed(b);
+  const path='/inventory/'+first.id+'/count',db=b.store.db;
+  const read=async()=>(await b.desktop('GET',path)).body;
+  const post=(body:unknown)=>b.desktop('POST',path,body);
+  const draft=async(counted:number)=>{
+    const {available:expected,revision}=await read();
+    return {counted,expected,revision,reason:'Shelf count',requestId:crypto.randomUUID()};
+  };
+  const stale=await draft(4);
+  await b.desktop('POST','/purchases',{...receipt,lines:[receipt.lines[0]]});
+  expect((await post(stale)).status).toBe(409);
+  await b.desktop('POST','/purchases',{...receipt,requestId:'count-more',invoiceNumber:'B2',
+    lines:[{...receipt.lines[0],unitCostPaise:70000}]});
+  expect(await read()).toMatchObject({available:20,movements:20,batches:20});
+  const input=await draft(8);
+  expect((await post({...input,reason:''})).status).toBe(400);
+  expect((await post({...input,counted:-1})).status).toBe(400);
+  const results=await Promise.all([post(input),post(input)]);
+  expect(results[0].status).toBe(201);
+  expect(results[0].body.id).toBe(results[1].body.id);
+  expect((await post({...input,counted:7})).status).toBe(409);
+  expect(await read()).toMatchObject({available:8,movements:8,batches:8});
+  expect(db.prepare('SELECT available_quantity FROM purchase_batches ORDER BY rowid').pluck().all()).toEqual([0,8]);
+  expect(db.prepare('SELECT value_delta FROM physical_counts').pluck().get()).toBe(-720000);
+  expect((await post(await draft(11))).status).toBe(201);
+  expect((await post(await draft(11))).status).toBe(201);
+  expect((await post(await draft(0))).status).toBe(201);
+  expect(await read()).toMatchObject({available:0,movements:0,batches:0});
+  expect(db.prepare("SELECT sum(debit_paise-credit_paise) FROM journal_lines WHERE account='inventory'").pluck().get()).toBe(0);
+  expect(db.prepare('SELECT entry_id FROM journal_lines GROUP BY entry_id HAVING sum(debit_paise)!=sum(credit_paise)').all()).toEqual([]);
+  expect(()=>db.exec('DELETE FROM physical_counts')).toThrow(/immutable/);
+  await b.close();
+  const next=await start(dir);
+  expect((await next.desktop('GET',path)).body.history).toHaveLength(4);
+});
+
+test('count adjustment protects costs, rejects unreconciled records and rolls back failed posting',async()=>{
+  const b=await start(),{first,receipt}=await seed(b),db=b.store.db;
+  const path='/inventory/'+first.id+'/count';
+  const read=async()=>(await b.desktop('GET',path)).body;
+  const post=(body:unknown)=>b.desktop('POST',path,body);
+  const body={requestId:crypto.randomUUID(),revision:(await read()).revision,expected:0,counted:5,unitCostPaise:45000,reason:'Opening count'};
+  const cashier=await addUser(b,'cashier'),manager=await addUser(b,'manager');
+  expect((await cashier.as('GET',path)).status).toBe(403);
+  expect((await cashier.as('POST',path,body)).status).toBe(403);
+  expect((await manager.as('POST',path,body)).status).toBe(403);
+  db.exec("CREATE TRIGGER count_failure BEFORE INSERT ON journal_lines BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  expect((await post(body)).status).toBe(500);
+  expect(await read()).toMatchObject({available:0,movements:0,batches:0,history:[]});
+  db.exec('DROP TRIGGER count_failure');
+  expect((await post(body)).status).toBe(201);
+  expect(JSON.stringify((await manager.as('GET',path)).body)).not.toMatch(/45000|cost|dealer|value_delta/i);
+  const change={...body,unitCostPaise:undefined,expected:5,counted:4,requestId:crypto.randomUUID(),revision:(await read()).revision};
+  db.exec('UPDATE inventory_balances SET available_quantity=6');
+  expect((await post({...change,expected:6})).status).toBe(409);
+  db.exec('UPDATE inventory_balances SET available_quantity=5');
+  await b.desktop('POST','/purchases',{...receipt,invoiceLater:true});
+  expect((await read()).pending).toBe(true);
+  expect((await post({...change,expected:15,revision:(await read()).revision})).status).toBe(409);
+});

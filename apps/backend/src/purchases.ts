@@ -53,6 +53,27 @@ export class PurchaseService {
     if (result.changed) this.store.bump();
     return {version:result.version};
   }
+  setCategory(id:string,input:StockRule,userId:string,actor:string) {
+    const storeId=this.storeId(userId);
+    const version=this.db.transaction(()=>{
+      if(!this.db.prepare("SELECT 1 FROM catalog_terms WHERE id=? AND kind='category' AND parent_id IS NULL").get(id))
+        throw new NotFoundException('Category not found');
+      const previous=this.db.prepare('SELECT version,minimum,critical,target FROM category_rules WHERE store_id=? AND category_id=?')
+        .get(storeId,id) as {version:number;minimum:number|null;critical:number|null;target:number|null}|undefined;
+      const {minimum=null,critical=null,target=null}=input.limits??{};
+      if(previous && previous.minimum===minimum && previous.critical===critical && previous.target===target) return previous.version;
+      if((previous?.version??0)!==input.version) throw new ConflictException('Category limits changed');
+      this.db.prepare(`INSERT INTO category_rules VALUES(?,?,?,?,?,?) ON CONFLICT(store_id,category_id)
+        DO UPDATE SET version=excluded.version,minimum=excluded.minimum,critical=excluded.critical,target=excluded.target`)
+        .run(storeId,id,input.version+1,minimum,critical,target);
+      // Fire the product shortage trigger for each affected product in this transaction.
+      this.db.prepare('UPDATE products SET low_stock=low_stock WHERE category_id=?').run(id);
+      this.store.audit(actor,'stock.category',JSON.stringify({id,...input}));
+      return input.version+1;
+    })();
+    this.store.bump();
+    return {version};
+  }
   setRules(input:z.infer<typeof bulkRulesSchema>,userId:string,actor:string) {
     const storeId=this.storeId(userId);
     const saved=this.db.transaction(()=>input.variants.map(({id,version})=>
@@ -77,10 +98,10 @@ export class PurchaseService {
   }
   reorder(id:string,userId:string):ReorderSuggestion {
     const storeId=this.storeId(userId);
-    const rule=this.db.prepare(`SELECT r.target,coalesce(b.available_quantity,0) AS available FROM stock_rules r
+    const rule=this.db.prepare(`SELECT r.target,coalesce(b.available_quantity,0) AS available FROM stock_limits r
       JOIN variants v ON v.id=r.variant_id JOIN products p ON p.id=v.product_id
       LEFT JOIN inventory_balances b ON b.store_id=r.store_id AND b.variant_id=r.variant_id
-      WHERE r.store_id=? AND r.variant_id=? AND v.active=1 AND p.active=1 ORDER BY r.version DESC LIMIT 1`)
+      WHERE r.store_id=? AND r.variant_id=? AND v.active=1 AND p.active=1`)
       .get(storeId,id) as {target:number|null;available:number}|undefined;
     if(!rule?.target) throw new ConflictException('Set an active variant target first');
     // A sent order is already with the supplier. Unsent drafts are not expected receipts.
@@ -97,15 +118,15 @@ export class PurchaseService {
       AND (?='' OR instr(lower(p.name),lower(?))>0 OR instr(lower(v.sku),lower(?))>0
       OR instr(lower(coalesce(sz.name,'')),lower(?))>0 OR instr(lower(coalesce(cl.name,'')),lower(?))>0
       OR EXISTS (SELECT 1 FROM barcodes bc WHERE bc.variant_id=v.id AND instr(bc.code,?)>0))`;
-    const limits = ` LEFT JOIN stock_rules r ON r.rowid=(
-      SELECT rowid FROM stock_rules WHERE store_id=? AND variant_id=v.id ORDER BY version DESC LIMIT 1)`;
-    const filter = q.attention ? ' AND (coalesce(b.available_quantity,0)=0 OR b.available_quantity<coalesce(r.minimum,p.low_stock))' : '';
-    const fields = `coalesce(r.version,0) AS ruleVersion,coalesce(r.minimum,p.low_stock) AS minimum,r.critical,r.target,`;
+    const limits = ' JOIN stock_limits r ON r.store_id=? AND r.variant_id=v.id';
+    const filter = q.attention ? ' AND (coalesce(b.available_quantity,0)=0 OR b.available_quantity<r.minimum)' : '';
+    const fields = `r.ruleVersion,r.minimum,r.critical,r.target,r.categoryId,r.categoryName,r.categoryVersion,
+      r.categoryMinimum,r.categoryCritical,r.categoryTarget,r.ruleSource,`;
     const base = `SELECT ${fields}${variantFields}` + limits + where + filter;
     const params = [storeId,storeId, ...Array(6).fill(q.q)];
     const total = this.db.prepare('SELECT count(*) FROM (' + base + ')').pluck().get(...params) as number;
     const rows = this.db.prepare(base + ' ORDER BY p.name COLLATE NOCASE,p.id,cl.name,sz.sort,sz.name,v.sku LIMIT ? OFFSET ?')
-      .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as (VariantRow & Pick<StockItem,'ruleVersion'|'minimum'|'critical'|'target'>)[];
+      .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as (VariantRow & Omit<StockItem,'level'|'receivable'>)[];
     return { total, items: rows.map(r => ({ ...r, receivable: !!r.receivable, level: !r.available ? "out" : r.minimum===null ? "unset" : r.available<=(r.critical??0) ? "critical" : r.available<r.minimum ? "low" : "normal" })) };
   }
   list(q: Query, userId: string): PurchasePage {
