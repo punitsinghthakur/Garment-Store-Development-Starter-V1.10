@@ -1,5 +1,11 @@
 # Documentation and application changelog
 
+## 2026-12-30 — v0.3.0-alpha.7 (local, unpublished)
+- M03/F08, migration 12. A new direct or order-linked receipt can include one optional invoice photo and rejected quantities with reasons on lines with accepted stock. Rejected pieces remain outstanding and do not enter stock or the payable.
+- Select a JPEG or PNG up to 12 MiB. The app saves a compressed JPEG copy up to 2,000 pixels on the longest side in the shop database. Keep the original invoice separately. No PDF, multi-page or post-confirmation edit support in this trial.
+- Purchase administrators with cost access can open the photo on demand. Attachment and view events are audited. Approved receipts, photos and rejection details are immutable.
+- A delivery with no accepted items or a rejection-only variant still needs a separate workflow. Goods already accepted belong to purchase returns (F17).
+
 ## 2026-12-30 — Master Plan V1.12
 - Added F34/T31. Keep same-version offline Windows repair as a permanent release requirement. The existing one-click Setup restored a damaged application archive on the test PC without a manual uninstall. Added a disposable regression case to the installer suite and bilingual recovery instructions to README.
 - Program repair preserves the separate shop data directory. A damaged database needs verified backup recovery.

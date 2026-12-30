@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,7 +47,28 @@ try {
   await page.getByLabel('CGST ₹').first().fill('25');
   await page.getByLabel('SGST ₹').first().fill('25');
   await page.getByLabel('Bonus pieces').first().fill('2');
+  await page.getByLabel('Rejected pieces').first().fill('3');
+  assert(await page.getByRole('button',{name:'Confirm & add stock'}).isDisabled());
+  await page.getByLabel('Reason for rejection').first().fill('Torn seam');
   await page.getByLabel('Amount paid ₹').fill('2000');
+  const picker=page.getByTestId('invoice-picker');
+  await picker.setInputFiles({name:'bad.jpg',mimeType:'image/jpeg',buffer:Buffer.from('broken')});
+  await page.getByText(/Choose a readable JPEG/).waitFor();
+  assert(await page.getByRole('button',{name:'Confirm & add stock'}).isDisabled());
+  await page.getByRole('button',{name:'Remove photo'}).click();
+  const image=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=800;canvas.height=440;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='white';ctx.fillRect(0,0,800,440);
+    ctx.fillStyle='#123947';ctx.font='bold 32px sans-serif';
+    ctx.fillText('Trial Trading   /   Sample invoice',42,66);
+    ctx.font='25px sans-serif';
+    ['UI-INVOICE-001     01 Jan 2025','Cotton Shirt L       10 × 500   + 2 bonus','Cotton Shirt XL       5 × 600','Discount −100    Freight +50    GST +50','Total INR 8,000'].forEach((v,i)=>ctx.fillText(v,42,128+i*60));
+    return canvas.toDataURL().split(',')[1];
+  });
+  await picker.setInputFiles({name:'sample.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+  await page.getByRole('img',{name:'Invoice photo'}).waitFor();
   assert.match(await page.getByTestId('purchase-total').innerText(),/8,000/);
   await shot('receipt-editor-desktop');
   await page.getByRole('button',{name:'Confirm & add stock'}).click();
@@ -55,6 +77,18 @@ try {
   await shot('purchase-history-desktop');
   await page.getByRole('button',{name:'Receipt details'}).click();
   await page.getByRole('dialog').getByText(/UI-XL/).waitFor();
+  await page.getByText(/Torn seam/).waitFor();
+  await shot('receipt-rejection');
+  await page.getByRole('button',{name:'View invoice photo'}).click();
+  const photo=page.getByRole('img',{name:'Invoice photo'});
+  await photo.waitFor();
+  await photo.evaluate(img=>img.decode());
+  assert.equal(await photo.evaluate(img=>img.naturalWidth),800);
+  await shot('invoice-photo');
+  await page.getByRole('button',{name:'Actual size'}).click();
+  await page.getByRole('button',{name:'Fit to screen'}).click();
+  await page.getByRole('dialog',{name:'Invoice photo'}).getByRole('button',{name:'Close'}).click();
+  await photo.waitFor({state:'detached'});
   await page.getByTestId('dealer-balance').filter({hasText:'6,000'}).waitFor();
   await page.getByLabel('Amount paid ₹').fill('1500');
   await page.getByRole('button',{name:'Record payment'}).click();
@@ -111,6 +145,10 @@ try {
   const totalBox=await page.getByTestId('purchase-total').boundingBox();
   assert(totalBox && totalBox.y >= 0 && totalBox.y+totalBox.height <= 844);
   await page.waitForFunction(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth,undefined,{timeout:5000});
+  await page.getByTestId('invoice-picker').setInputFiles({name:'copy.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+  await page.getByRole('img',{name:'Invoice photo'}).scrollIntoViewIfNeeded();
+  await shot('invoice-photo-phone');
+  await page.getByRole('button',{name:'Remove photo'}).click();
   await shot('receipt-editor-phone-width');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
@@ -166,6 +204,6 @@ try {
   await page.getByRole('tab',{name:'Inventory',exact:true}).click();
   await l.getByText('112',{exact:true}).waitFor();
   console.log('PASS order 100, partial 70, balance 30, over-receipt disabled, stock 112 including prior 10 and 2 bonus');
-  console.log('PASS invoice components, initial and later payments, dealer balance, direct purchase receipt, total, inventory update, detail, mobile-width receipt draft and cancellation');
+  console.log('PASS photo validation, preview, viewer and removal, rejected pieces, invoice components, initial and later payments, dealer balance, direct purchase receipt, total, inventory update, detail, mobile-width receipt draft and cancellation');
 } catch(e) { await onFailure(page,dataRoot,e); }
 finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }

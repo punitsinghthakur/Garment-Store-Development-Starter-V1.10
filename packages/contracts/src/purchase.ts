@@ -32,7 +32,15 @@ function checkLines(p: { lines: z.infer<typeof purchaseLineSchema>[] }, ctx: z.R
     ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Purchase total exceeds supported limit' });
 }
 const amount = z.number().int().min(0).max(MAX_RECEIPT_TOTAL);
+export const INVOICE_PHOTO_PREFIX = 'data:image/jpeg;base64,';
+export const INVOICE_PHOTO_LIMIT = 1_500_000;
+export interface InvoicePhoto { photo:string }
+const invoicePhoto = z.string().max(INVOICE_PHOTO_LIMIT).startsWith(INVOICE_PHOTO_PREFIX);
 const invoiceLine = purchaseLineSchema.extend({
+  rejection: z.object({
+    quantity:z.number().int().min(1).max(100_000),
+    reason:z.string().trim().min(1).max(240),
+  }).strict().optional(),
   bonus: z.number().int().min(0).max(100_000).optional(),
   discount: amount.optional(), freight: amount.optional(),
   cgst: amount.optional(), sgst: amount.optional(), igst: amount.optional(),
@@ -60,6 +68,7 @@ export const confirmPurchaseSchema = purchaseFields.extend({
   lines: z.array(invoiceLine).min(1).max(100),
   payment: paymentSchema.optional(),
   orderId: z.string().uuid().optional(),
+  invoicePhoto: invoicePhoto.optional(),
 }).strict().superRefine((p,ctx)=>{
   checkLines(p,ctx);
   const total = p.lines.reduce((n,l)=>n+invoiceLineTotal(l),0);
@@ -91,5 +100,5 @@ export interface PurchaseSummary {
   id: string; supplierId: string; supplierName: string; invoiceNumber: string;
   invoiceDate: string; receivedAt: string; totalPaise: number; quantity: number;
 }
-export interface PurchaseReceipt extends PurchaseSummary { lines: PurchaseLine[] }
+export interface PurchaseReceipt extends PurchaseSummary { hasInvoicePhoto:boolean; lines: PurchaseLine[] }
 export interface PurchasePage { items: PurchaseSummary[]; total: number }

@@ -241,6 +241,11 @@ class ApiController {
     this.purchaseAdmin(req);
     return this.purchases.list(q,req.user.id);
   }
+  @Allow('device') @Needs('purchases.manage') @Get('purchases/:id/photo')
+  invoicePhoto(@Param('id') id:string, @Req() req:Req) {
+    this.purchaseAdmin(req);
+    return this.purchases.photo(id,req.user.id,req.actor);
+  }
   @Allow('device') @Needs('purchases.manage') @Get('purchases/:id')
   purchase(@Param('id') id: string, @Req() req: Req) {
     this.purchaseAdmin(req);

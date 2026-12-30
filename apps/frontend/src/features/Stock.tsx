@@ -2,6 +2,7 @@ import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent,
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useRef, useState } from 'react';
 import { invoiceLineTotal, orderSchema, type OrderPage, type OrderAction, type PurchaseOrder, confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
+import { PhotoPicker, ViewPhoto, type PhotoDraft } from './InvoicePhoto';
 import { DealerPayments, PaymentFields, blankPayment, paymentInput } from './DealerPayments';
 import { useT } from '../i18n';
 import { platform } from '../platform';
@@ -12,7 +13,7 @@ const label = (v: Pick<StockItem,'productName'|'sku'|'size'|'color'>) => [v.prod
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const extraKeys=['bonus','discount','freight','cgst','sgst','igst'] as const;
 const money=(value?:string)=>value?.trim() ? parseRupees(value) : 0;
-type DraftLine = Partial<Record<typeof extraKeys[number],string>> & { variant: Pick<StockItem,'variantId'|'productName'|'sku'|'size'|'color'>; limit?: number; qty: string; cost: string };
+type DraftLine = Partial<Record<typeof extraKeys[number],string>> & { variant: Pick<StockItem,'variantId'|'productName'|'sku'|'size'|'color'>; limit?: number; rejected?:string; reason?:string; qty: string; cost: string };
 
 function Pager({ page, total, setPage }: { page: number; total: number; setPage(n: number): void }) {
   const t = useT();
@@ -55,6 +56,7 @@ function StockList() {
 function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
   const t = useT(), theme = useTheme(), narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const client = useQueryClient();
+  const [attachment,setAttachment]=useState<PhotoDraft>({state:'empty'});
   const [payment,setPayment]=useState(blankPayment);
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [supplierQ, setSupplierQ] = useState(''), [variantQ, setVariantQ] = useState('');
@@ -68,10 +70,12 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
   const variants = useQuery({ enabled: !order, queryKey: ['inventory', vq], queryFn: () => platform.request('GET', '/inventory?' + vq) as Promise<StockPage> });
   const fields = { requestId: requestId.current, supplierId: order?.supplierId ?? supplier?.id ?? '',
     lines: lines.map(l => ({ variantId: l.variant.variantId, quantity: l.qty.trim() ? Number(l.qty) : NaN, unitCostPaise: parseRupees(l.cost),
+      rejection:l.rejected || l.reason ? {quantity:Number(l.rejected),reason:l.reason??''}:undefined,
       bonus:Number(l.bonus || 0), discount:money(l.discount), freight:money(l.freight), cgst:money(l.cgst), sgst:money(l.sgst), igst:money(l.igst) })) };
   const parsed = draft ? orderSchema.safeParse({...fields,dueDate:invoiceDate})
-    : confirmPurchaseSchema.safeParse({...fields,invoiceNumber,invoiceDate,orderId:order?.id, payment:canPay && (payment.amount || payment.reference || payment.mode!=='cash') ? paymentInput(payment) : undefined});
-  const valid = parsed.success && lines.every(l => l.limit === undefined || Number(l.qty) <= l.limit);
+    : confirmPurchaseSchema.safeParse({...fields,invoicePhoto:attachment.state==='ready'?attachment.photo:undefined,invoiceNumber,invoiceDate,orderId:order?.id, payment:canPay && (payment.amount || payment.reference || payment.mode!=='cash') ? paymentInput(payment) : undefined});
+  const valid = parsed.success && attachment.state!=='loading' && attachment.state!=='invalid'
+    && lines.every(l => l.limit === undefined || Number(l.qty)+Number(l.rejected || 0) <= l.limit);
   const total = parsed.success ? parsed.data.lines.reduce((sum,l)=>sum+invoiceLineTotal(l),0) : null;
   const confirm = useMutation({
     networkMode: 'always',
@@ -86,7 +90,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
     },
   });
   // A stray click or Escape must not throw away a typed bill; Cancel still does.
-  const started = !!supplier || !!invoiceNumber || lines.length > 0;
+  const started = attachment.state!=='empty' || !!payment.amount || !!supplier || !!invoiceNumber || lines.length > 0;
   const editLine = (idx: number, patch: Partial<DraftLine>) => setLines(ls => ls.map((l,i) => i===idx ? {...l,...patch} : l));
   return <Dialog open fullScreen={narrow} fullWidth maxWidth="md" onClose={() => !confirm.isPending && !started && onClose()}>
     <DialogTitle>{draft ? t('poNew') : t('newPurchase')}{order && ' · PO '+order.number}</DialogTitle>
@@ -105,6 +109,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
             {!draft && <TextField fullWidth size="small" required label={t('purchaseInvoice')} value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} />}
             <TextField fullWidth size="small" required type="date" label={t(draft ? 'poDue' : 'purchaseDate')} value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)} slotProps={{inputLabel:{shrink:true}}} />
           </Stack>
+          {!draft && <PhotoPicker value={attachment} change={setAttachment} disabled={confirm.isPending}/>}
           <Divider />
           <Typography variant="h3">{t(draft ? 'poQty' : 'purchaseLines')}</Typography>
           <ErrorBanner error={variants.error} onRetry={() => { void variants.refetch(); }} />
@@ -130,6 +135,15 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
                   {extraKeys.map(k=><TextField key={k} size="small" label={t(k)} value={l[k]??''}
                     onChange={e=>editLine(i,{[k]:e.target.value})}/>)}
                 </Box>
+                <Stack spacing={1.5} sx={{mt:1.5}}>
+                  <Typography variant="body2" color="textSecondary">{t('rejectionHint')}</Typography>
+                  <Stack direction={{xs:'column',sm:'row'}} spacing={1.5}>
+                    <TextField type="number" size="small" label={t('rejectedPieces')} value={l.rejected??''}
+                      onChange={e=>editLine(i,{rejected:e.target.value})}/>
+                    <TextField fullWidth size="small" required={!!l.rejected} label={t('rejectionReason')} value={l.reason??''}
+                      slotProps={{htmlInput:{maxLength:240}}} onChange={e=>editLine(i,{reason:e.target.value})}/>
+                  </Stack>
+                </Stack>
               </Box>}
             </Stack>
           </Box>)}
@@ -163,9 +177,11 @@ function ReceiptDetail({ id, onClose, online, canPay }: { online:boolean; canPay
       {q.isPending?<Loading />:r&&<>
         <Typography sx={{ fontWeight:700, overflowWrap:'anywhere' }}>{r.supplierName} · {r.invoiceNumber}</Typography>
         <Typography color="textSecondary">{r.invoiceDate}{r.orderNumber && ' · PO '+r.orderNumber}</Typography>
+        {r.hasInvoicePhoto && <ViewPhoto id={r.id} online={online}/>}
         {r.lines.map(l=><Box key={l.id} sx={{ p:1.5, border:'1px solid',borderColor:'divider',borderRadius:2 }}>
           <Typography sx={{ fontWeight:650,overflowWrap:'anywhere' }}>{[l.productName,l.sku,l.size,l.color].filter(Boolean).join(' · ')}</Typography>
           <Typography variant="body2">{l.quantity} × {formatRupees(l.unitCostPaise)}{l.hsn && ' · HSN '+l.hsn}</Typography>
+          {l.rejection && <Typography variant="body2" sx={{overflowWrap:'anywhere'}}>{t('rejectedPieces')} {l.rejection.quantity} · {l.rejection.reason}</Typography>}
           {extraKeys.map(k=>l[k] ? <Typography variant="body2" key={k}>{t(k)} {k==='bonus'?l[k]:formatRupees(l[k])}</Typography> : null)}
           <Typography sx={{fontWeight:700}}>{formatRupees(l.totalPaise)}</Typography>
         </Box>)}

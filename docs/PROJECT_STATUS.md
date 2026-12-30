@@ -1,9 +1,19 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M03 in progress (v0.3.0-alpha.6, local branch `m03-purchase-stock`)**. Owner requested continuing with purchase details and dealer accounts and confirmed the installed shop is for testing. Stop for owner PC review before the next scope.
+Current milestone: **M03 in progress (v0.3.0-alpha.7, local branch `m03-purchase-stock`)**. Owner requested continuing after the alpha.6 CI run. Next gate is owner PC review of invoice photos and rejected pieces.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Invoice photos and rejected pieces (alpha.7, 2026-12-30)
+- [x] F08 migration 12. Stock → Purchases → New receipt or Orders → Receive goods. One optional JPEG or PNG (up to 12 MiB) is converted to JPEG at up to 2,000 px, decoded and validated by the backend and stored with a checksum in SQLite. Only purchase administrators with cost access can fetch it. Keep original invoices separately.
+- [x] Record rejected quantity and reason alongside a positive accepted quantity. Rejected pieces add no inventory or payable and do not count toward fulfilment. On an order the accepted and rejected quantities together must fit within the remaining ordered quantity for this delivery.
+- [x] Local Node 24 typecheck and 75/75 tests passed. Includes invalid photo rejection, permissions, receipt replay, rollback, restoration, and 100 ordered → 70 accepted + 5 rejected → 30 still outstanding. Lint initially flagged a missing Buffer import in purchases.mjs and passed after correction.
+- [x] Electron purchases, UI (9), dealers, catalog (8) and access (9) passed. Reviewed synthetic [photo viewer](screenshots/v0.3.0-alpha.7/invoice-photo.png), [phone preview](screenshots/v0.3.0-alpha.7/invoice-photo-phone.png) and [receipt](screenshots/v0.3.0-alpha.7/receipt-rejection.png). Receipt detail still repeats the ₹ symbol on some optional charge labels.
+- [x] Local Windows upgrade.mjs alpha.6 → alpha.7 passed 14 desktop checks, prior login and records, and pre-migration backup. Unsigned `artifacts/v0.3.0-alpha.7/GarmentStorePOC-Setup-0.3.0-alpha.7-x64.exe` SHA-256 verified `a239b6f8efa6644a220270cd355025c9d1da0167cac940f7f5e3f8ceffedafcc`.
+- [x] Installed on the authorized test PC after a verified backup. Existing sign-in screen opened. Database version 12 passed integrity and foreign key checks with 10 products, one receipt, one supplier and one user. Installed EXE purchase suite passed again with a temporary synthetic shop after the Buffer import fix.
+- [ ] Not Run: GitHub CI for alpha.7, LAN pairing on alpha.7, physical Android, paper printer, scanner, camera, clean and 4 GB PCs, accountant review.
+- [ ] Owner PC review. Verify a photo stays readable and rejected pieces remain pending. Fully rejected deliveries, rejection-only lines, PDFs, multiple attachments and post-confirmation edits are not supported. Other M03 work remains open.
 
 ## Windows repair (V1.12, F34/T31, 2026-12-30)
 - [x] Unsigned installer `artifacts/v0.3.0-alpha.6/GarmentStorePOC-Setup-0.3.0-alpha.6-x64.exe` SHA-256 verified `20971489f0257f36723181227541fc7e771424d25b4cb13447703c34a93258e7`. Packaged desktop --lan 19/19 passed with a simulated phone.

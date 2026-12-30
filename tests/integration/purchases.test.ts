@@ -1,8 +1,13 @@
+import { encode } from 'jpeg-js';
 import { expect, test } from 'vitest';
 import type { ConfirmPurchase, Product, Supplier } from '@garment/contracts';
 import { TOKEN, addUser, paired, start, type Backend } from '../server';
 import { pinned, tempDir } from '../helpers';
 import { owner } from '../fixtures';
+
+const jpeg = (shade:number) => 'data:image/jpeg;base64,' + encode({
+  data:Buffer.alloc(16*16*4,shade),width:16,height:16,
+}).data.toString('base64');
 
 const profile = { name: 'Trial Dealer', company: '', contactPerson: '', phone: '', whatsapp: '', email: '', address: '', gstRegistered: false, gstin: '', pan: '', paymentTermsDays: 30, creditLimitPaise: null };
 async function seed(b: Backend) {
@@ -124,7 +129,7 @@ test('T04 order 100, receive 70 then 30 once, reconcile stock and payable', asyn
   expect((await b.desktop('POST',path,draft)).body.id).toBe(order.id);
   expect((await b.desktop('POST',path,{...draft,dueDate:'2027-02-02'})).status).toBe(409);
   const action=(state:string)=>b.desktop('PUT',path+'/'+order.id,{state});
-  const first={...receipt,orderId:order.id,lines:[{...line,quantity:70}]};
+  const first={...receipt,orderId:order.id,lines:[{...line,quantity:70,rejection:{quantity:5,reason:'Torn'}}]};
   expect((await b.desktop('POST','/purchases',first)).status).toBe(409);
   expect((await action('confirmed')).status).toBe(409);
   expect((await action('sent')).body.state).toBe('sent');
@@ -134,7 +139,9 @@ test('T04 order 100, receive 70 then 30 once, reconcile stock and payable', asyn
     expect(b.store.db.prepare('SELECT count(*) FROM '+table).pluck().get()).toBe(0);
   expect((await b.desktop('POST','/purchases',{...first,supplierId:'other'})).status).toBe(409);
   expect((await b.desktop('POST','/purchases',{...first,lines:[...first.lines,receipt.lines[1]]})).status).toBe(409);
+  expect((await b.desktop('POST','/purchases',{...first,lines:[{...line,quantity:70,rejection:{quantity:31,reason:'Torn'}}]})).status).toBe(409);
   const part=await b.desktop('POST','/purchases',first);
+  expect(part.body.lines[0].rejection).toEqual({quantity:5,reason:'Torn'});
   expect(part.body.orderNumber).toBe(order.number);
   const read=async()=> (await b.desktop('GET',path+'?q=Trial')).body.items[0];
   expect(await read()).toMatchObject({state:'partial',lines:[{quantity:100,received:70}]});
@@ -187,8 +194,35 @@ test('invoice components, free stock, payment retries and dealer statement recon
 test('payment failure reverses the entire receipt transaction',async()=>{
   const b=await start(),{receipt}=await seed(b);
   b.store.db.exec("CREATE TRIGGER reject_payment BEFORE INSERT ON supplier_payments BEGIN SELECT RAISE(ABORT,'test rollback'); END");
-  const result=await b.desktop('POST','/purchases',{...receipt,payment:{amountPaise:50,mode:'cash',reference:''}});
+  const result=await b.desktop('POST','/purchases',{...receipt,invoicePhoto:jpeg(100),lines:[{...receipt.lines[0],rejection:{quantity:1,reason:'Torn'}}],payment:{amountPaise:50,mode:'cash',reference:''}});
   expect(result.status).toBeGreaterThanOrEqual(400);
-  for(const table of ['purchases','inventory_balances','purchase_batches','stock_movements','journal_entries','journal_lines'])
+  for(const table of ['purchases','purchase_photos','purchase_rejections','inventory_balances','purchase_batches','stock_movements','journal_entries','journal_lines'])
     expect(b.store.db.prepare('SELECT count(*) FROM '+table).pluck().get()).toBe(0);
+});
+
+test('invoice photo is verified, immutable, private, deduplicated and restored with the receipt',async()=>{
+  const dir=tempDir(),b=await start(dir),{receipt}=await seed(b);
+  const input={...receipt,invoicePhoto:jpeg(40)};
+  for (const invoicePhoto of ['data:image/png;base64,ZmFrZQ==','data:image/jpeg;base64,/9j/2Q==',jpeg(30).slice(0,-5),'a'.repeat(1500001)])
+    expect((await b.desktop('POST','/purchases',{...receipt,invoicePhoto})).status).toBe(400);
+  expect((await b.desktop('POST','/purchases',{...input,lines:[{...receipt.lines[0],rejection:{quantity:1,reason:'  '}}]})).status).toBe(400);
+  expect((await b.desktop('GET','/purchases')).body.total).toBe(0);
+  const saved=(await b.desktop('POST','/purchases',input)).body;
+  expect(saved.hasInvoicePhoto).toBe(true);
+  expect(JSON.stringify(saved)).not.toContain('base64');
+  expect((await b.desktop('POST','/purchases',input)).body.id).toBe(saved.id);
+  expect((await b.desktop('POST','/purchases',{...input,invoicePhoto:jpeg(220)})).status).toBe(409);
+  expect(b.store.db.prepare('SELECT count(*) FROM purchase_photos').pluck().get()).toBe(1);
+  expect(()=>b.store.db.exec('DELETE FROM purchase_photos')).toThrow(/immutable/);
+  const path='/purchases/'+saved.id+'/photo';
+  const cashier=await addUser(b,'cashier');
+  expect((await cashier.as('GET',path)).status).toBe(403);
+  expect((await b.desktop('GET','/purchases/missing/photo')).status).toBe(404);
+  expect((await b.desktop('GET',path)).body.photo).toBe(input.invoicePhoto);
+  expect(JSON.stringify((await b.desktop('GET','/purchases')).body)).not.toContain('base64');
+  const backup=await b.store.backup('manual');
+  await b.store.restore(backup.name);
+  await b.close();
+  const reopened=await start(dir);
+  expect((await reopened.desktop('GET',path)).body.photo).toBe(input.invoicePhoto);
 });

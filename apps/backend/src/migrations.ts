@@ -367,4 +367,24 @@ CREATE INDEX supplier_statement ON journal_lines(supplier_id,account,id);
 CREATE TRIGGER payment_no_update BEFORE UPDATE ON supplier_payments BEGIN SELECT RAISE(ABORT,'immutable payment'); END;
 CREATE TRIGGER payment_no_delete BEFORE DELETE ON supplier_payments BEGIN SELECT RAISE(ABORT,'immutable payment'); END;`,
   },
+  {
+    version: 12,
+    name: 'supplier-invoice-photo-and-rejections',
+    sql: `CREATE TABLE purchase_photos (
+  purchase_id TEXT PRIMARY KEY REFERENCES purchases(id),
+  mime TEXT NOT NULL CHECK(mime='image/jpeg'),
+  content BLOB NOT NULL CHECK(length(content) BETWEEN 1 AND 1125000),
+  sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+  created_at TEXT NOT NULL, actor TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER purchase_photo_no_update BEFORE UPDATE ON purchase_photos BEGIN SELECT RAISE(ABORT,'immutable invoice photo'); END;
+CREATE TRIGGER purchase_photo_no_delete BEFORE DELETE ON purchase_photos BEGIN SELECT RAISE(ABORT,'immutable invoice photo'); END;
+CREATE TABLE purchase_rejections (
+  item_id TEXT PRIMARY KEY REFERENCES purchase_items(id),
+  quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 100000),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 240)
+) STRICT;
+CREATE TRIGGER rejection_no_update BEFORE UPDATE ON purchase_rejections BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;
+CREATE TRIGGER rejection_no_delete BEFORE DELETE ON purchase_rejections BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;`,
+  },
 ];
