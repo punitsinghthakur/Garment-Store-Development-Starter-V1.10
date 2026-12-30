@@ -262,3 +262,70 @@ test('refused deliveries remain searchable and auditable without invoicing, stoc
   expect((await b.desktop('GET','/purchase-orders')).body.items[0].state).toBe('full');
   expect(b.store.db.prepare('SELECT sum(quantity) FROM stock_movements').pluck().get()).toBe(15);
 });
+
+test('receipt before invoice posts stock once, clears estimate, and records actual payable once',async()=>{
+  const dir=tempDir(),b=await start(dir),{receipt}=await seed(b);
+  const pending={...receipt,invoiceLater:true,invoiceNumber:'GRN-15'};
+  const payment={mode:'cash',amountPaise:200000,reference:''};
+  const post=(body:unknown)=>b.desktop('POST','/purchases',body);
+  expect((await post({...pending,payment})).status).toBe(400);
+  const r=(await post(pending)).body;
+  expect(r).toMatchObject({awaitingInvoice:1,deliveryRef:'GRN-15',estimatePaise:800000,quantity:15});
+  expect((await post(pending)).body.id).toBe(r.id);
+  const balance=(account:string)=>b.store.db.prepare('SELECT coalesce(sum(debit_paise-credit_paise),0) FROM journal_lines WHERE account=?').pluck().get(account);
+  expect(balance('inventory')).toBe(800000);
+  expect(balance('goods_received_not_invoiced')).toBe(-800000);
+  expect(balance('supplier_payable')).toBe(0);
+  const path='/purchases/'+r.id;
+  expect((await b.desktop('POST',path+'/payments',{requestId:'early-pay',payment})).status).toBe(409);
+  const bill={...receipt,requestId:'invoice-final-15',invoiceNumber:'INV-REAL',payment,invoicePhoto:jpeg(130),
+    lines:[{...receipt.lines[0],unitCostPaise:45000,freight:500},receipt.lines[1]]};
+  const link=(body:unknown)=>b.desktop('POST',path+'/invoice',body);
+  const cashier=await addUser(b,'cashier');
+  expect((await cashier.as('POST',path+'/invoice',bill)).status).toBe(403);
+  for(const change of [{supplierId:'other'},{lines:bill.lines.slice(1)},{lines:[{...bill.lines[0],bonus:1},bill.lines[1]]}])
+    expect((await link({...bill,...change})).status).toBe(409);
+  expect((await link({...bill,invoicePhoto:'data:image/jpeg;base64,/9j/2Q=='})).status).toBe(400);
+  expect(b.store.db.prepare('SELECT count(*) FROM linked_invoices').pluck().get()).toBe(0);
+  const results=await Promise.all([link(bill),link(bill)]);
+  for(const response of results) expect(response.body).toMatchObject({awaitingInvoice:0,invoiceNumber:'INV-REAL',
+    deliveryRef:'GRN-15',estimatePaise:800000,totalPaise:750500,paidPaise:200000,hasInvoicePhoto:true});
+  expect((await link({...bill,requestId:'invoice-second'})).status).toBe(409);
+  expect((await link({...bill,invoiceNumber:'changed'})).status).toBe(409);
+  expect((await post({...receipt,invoiceNumber:' inv-real ',requestId:'duplicate-bill'})).status).toBe(409);
+  expect(balance('inventory')).toBe(750500);
+  expect(balance('goods_received_not_invoiced')).toBe(0);
+  expect(balance('supplier_payable')).toBe(-550500);
+  expect(b.store.db.prepare('SELECT sum(quantity) FROM stock_movements').pluck().get()).toBe(15);
+  expect(b.store.db.prepare('SELECT count(*) FROM purchase_batches').pluck().get()).toBe(2);
+  expect(b.store.db.prepare('SELECT entry_id FROM journal_lines GROUP BY entry_id HAVING sum(debit_paise)!=sum(credit_paise)').all()).toEqual([]);
+  expect(()=>b.store.db.exec('DELETE FROM linked_invoices')).toThrow(/immutable/);
+  const ledger=(await b.desktop('GET','/suppliers/'+receipt.supplierId+'/ledger')).body;
+  expect(ledger).toMatchObject({balancePaise:550500,items:[{invoiceNumber:'INV-REAL'},{invoiceNumber:'INV-REAL'}]});
+  await b.close();
+  const reopened=await start(dir);
+  for(const q of ['GRN-15','INV-REAL']) expect((await reopened.desktop('GET','/purchases?q='+q)).body.total).toBe(1);
+  expect((await reopened.desktop('GET',path)).body.lines[0]).toMatchObject({unitCostPaise:45000,totalPaise:450500});
+});
+
+test('invoicing a partial order at a higher rate leaves its outstanding quantity unchanged',async()=>{
+  const b=await start(),{receipt}=await seed(b);
+  const order=(await b.desktop('POST','/purchase-orders',{...receipt,dueDate:'2027-01-01'})).body;
+  const line={...receipt.lines[0],quantity:4};
+  const pending={...receipt,orderId:order.id,invoiceLater:true,invoiceNumber:'ORDER-GRN',lines:[line]};
+  expect((await b.desktop('POST','/purchases',pending)).status).toBe(409);
+  for(const state of ['sent','confirmed'])
+    expect((await b.desktop('PUT','/purchase-orders/'+order.id,{state})).status).toBe(200);
+  const r=(await b.desktop('POST','/purchases',pending)).body;
+  expect(r).toMatchObject({awaitingInvoice:1,orderNumber:order.number,totalPaise:200000});
+  const current=async()=>(await b.desktop('GET','/purchase-orders')).body.items[0];
+  const partial=await current();
+  expect(partial).toMatchObject({state:'partial',lines:[{received:4},{received:0}]});
+  const bill={...receipt,requestId:'order-bill',lines:[{...line,unitCostPaise:55000}]};
+  const link=(body:unknown)=>b.desktop('POST','/purchases/'+r.id+'/invoice',body);
+  expect((await link({...bill,lines:[{...line,quantity:5}]})).status).toBe(409);
+  expect((await link(bill)).body).toMatchObject({awaitingInvoice:0,orderNumber:order.number,totalPaise:220000});
+  expect(await current()).toEqual(partial);
+  expect(b.store.db.prepare("SELECT sum(debit_paise-credit_paise) FROM journal_lines WHERE account='inventory'").pluck().get()).toBe(220000);
+  expect(b.store.db.prepare('SELECT sum(quantity) FROM stock_movements').pluck().get()).toBe(4);
+});

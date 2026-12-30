@@ -420,4 +420,43 @@ CREATE TRIGGER rejected_delivery_no_delete BEFORE DELETE ON rejected_deliveries 
 CREATE TRIGGER rejected_variant_no_update BEFORE UPDATE ON rejected_variants BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;
 CREATE TRIGGER rejected_variant_no_delete BEFORE DELETE ON rejected_variants BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;`,
   },
+  {
+    version: 14,
+    name: 'receive-before-invoice',
+    sql: `ALTER TABLE purchases ADD COLUMN invoice_later INTEGER NOT NULL DEFAULT 0 CHECK(invoice_later IN (0,1));
+CREATE TABLE linked_invoices (
+  purchase_id TEXT PRIMARY KEY REFERENCES purchases(id),
+  store_id TEXT NOT NULL REFERENCES stores(id), supplier_id TEXT NOT NULL REFERENCES suppliers(id),
+  request_id TEXT NOT NULL, request_hash TEXT NOT NULL, invoice_number TEXT NOT NULL, invoice_key TEXT NOT NULL,
+  invoice_date TEXT NOT NULL, total_paise INTEGER NOT NULL CHECK(total_paise>0), at TEXT NOT NULL, actor TEXT NOT NULL,
+  UNIQUE(store_id,request_id), UNIQUE(store_id,supplier_id,invoice_key)
+) STRICT;
+CREATE TABLE linked_invoice_items (
+  item_id TEXT PRIMARY KEY REFERENCES purchase_items(id),
+  purchase_id TEXT NOT NULL REFERENCES linked_invoices(purchase_id),
+  unit_cost_paise INTEGER NOT NULL CHECK(unit_cost_paise>0),
+  discount INTEGER NOT NULL CHECK(discount>=0), freight INTEGER NOT NULL CHECK(freight>=0),
+  cgst INTEGER NOT NULL CHECK(cgst>=0), sgst INTEGER NOT NULL CHECK(sgst>=0), igst INTEGER NOT NULL CHECK(igst>=0)
+) STRICT;
+CREATE TRIGGER linked_invoice_no_update BEFORE UPDATE ON linked_invoices BEGIN SELECT RAISE(ABORT,'immutable invoice'); END;
+CREATE TRIGGER linked_invoice_no_delete BEFORE DELETE ON linked_invoices BEGIN SELECT RAISE(ABORT,'immutable invoice'); END;
+CREATE TRIGGER linked_item_no_update BEFORE UPDATE ON linked_invoice_items BEGIN SELECT RAISE(ABORT,'immutable invoice line'); END;
+CREATE TRIGGER linked_item_no_delete BEFORE DELETE ON linked_invoice_items BEGIN SELECT RAISE(ABORT,'immutable invoice line'); END;
+CREATE VIEW purchase_history AS
+  SELECT d.id,d.store_id,d.supplier_id,d.supplier_name,d.received_at,d.order_id,d.quantity,
+    coalesce(f.invoice_number,d.invoice_number) AS invoice_number,coalesce(f.invoice_date,d.invoice_date) AS invoice_date,
+    coalesce(f.total_paise,d.total_paise) AS total_paise,
+    CASE WHEN p.invoice_later=1 THEN d.invoice_number END AS delivery_ref,
+    CASE WHEN p.invoice_later=1 THEN d.invoice_date END AS delivery_date,
+    CASE WHEN p.invoice_later=1 THEN d.total_paise END AS estimate_paise,
+    CASE WHEN p.invoice_later=1 AND f.purchase_id IS NULL THEN 1 ELSE 0 END AS awaiting_invoice
+  FROM delivery_history d LEFT JOIN purchases p ON p.id=d.id LEFT JOIN linked_invoices f ON f.purchase_id=d.id;
+CREATE VIEW valued_purchase_items AS
+  SELECT i.rowid AS sequence,i.id,i.purchase_id,i.variant_id,i.product_name,i.sku,i.size,i.color,i.quantity,i.bonus,i.hsn,
+    coalesce(f.unit_cost_paise,i.unit_cost_paise) AS unit_cost_paise,
+    coalesce(f.unit_cost_paise,i.unit_cost_paise)*i.quantity AS total_paise,
+    coalesce(f.discount,i.discount) AS discount,coalesce(f.freight,i.freight) AS freight,
+    coalesce(f.cgst,i.cgst) AS cgst,coalesce(f.sgst,i.sgst) AS sgst,coalesce(f.igst,i.igst) AS igst
+  FROM purchase_items i LEFT JOIN linked_invoice_items f ON f.item_id=i.id;`,
+  },
 ];

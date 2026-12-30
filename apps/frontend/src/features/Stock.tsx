@@ -53,24 +53,30 @@ function StockList() {
   </Section>;
 }
 
-function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
+function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay, receipt }: { receipt?:PurchaseReceipt; canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
   const t = useT(), theme = useTheme(), narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const client = useQueryClient();
+  const [defer,setDefer]=useState(false);
   const [attachment,setAttachment]=useState<PhotoDraft>({state:'empty'});
   const [payment,setPayment]=useState(blankPayment);
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [supplierQ, setSupplierQ] = useState(''), [variantQ, setVariantQ] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState(''), [invoiceDate, setInvoiceDate] = useState(today);
-  const [lines, setLines] = useState<DraftLine[]>(() => order?.lines.filter(l => l.quantity > l.received).map(l => ({
+  const [lines, setLines] = useState<DraftLine[]>(() => receipt ? receipt.lines.filter(l=>l.quantity>0).map(l=>({
+    variant:l,qty:String(l.quantity),cost:(l.unitCostPaise/100).toFixed(2),bonus:String(l.bonus??0),
+  })) : order?.lines.filter(l => l.quantity > l.received).map(l => ({
     variant:l, limit:l.quantity-l.received, qty:'', cost:(l.unitCostPaise/100).toFixed(2),
   })) ?? []);
   const requestId = useRef(crypto.randomUUID());
   const sq = query(useDeferredValue(supplierQ)), vq = query(useDeferredValue(variantQ));
-  const suppliers = useQuery({ enabled: !order, queryKey: ['suppliers', sq], queryFn: () => platform.request('GET', '/suppliers?' + sq) as Promise<SupplierPage> });
-  const variants = useQuery({ enabled: !order, queryKey: ['inventory', vq], queryFn: () => platform.request('GET', '/inventory?' + vq) as Promise<StockPage> });
+  const suppliers = useQuery({ enabled: !order && !receipt, queryKey: ['suppliers', sq], queryFn: () => platform.request('GET', '/suppliers?' + sq) as Promise<SupplierPage> });
+  const variants = useQuery({ enabled: !order && !receipt, queryKey: ['inventory', vq], queryFn: () => platform.request('GET', '/inventory?' + vq) as Promise<StockPage> });
   const fullyRefused = !draft && lines.length>0 && lines.every(l=>l.refused);
   const hasPayment=canPay && !!(payment.amount || payment.reference || payment.mode!=='cash');
-  const fields = { requestId: requestId.current, supplierId: order?.supplierId ?? supplier?.id ?? '',
+  const invoiceLater=defer && !fullyRefused;
+  const deferBlocked=hasPayment || attachment.state!=='empty' ||
+    lines.some(l=>[l.discount,l.freight,l.cgst,l.sgst,l.igst].some(v=>v?.trim() && money(v)!==0));
+  const fields = { requestId: requestId.current, supplierId: receipt?.supplierId ?? order?.supplierId ?? supplier?.id ?? '',
     lines: lines.map(l => l.refused ? {
       variantId:l.variant.variantId,quantity:0,unitCostPaise:0,
       rejection:{quantity:Number(l.rejected),reason:l.reason??''},
@@ -78,7 +84,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
       rejection:l.rejected || l.reason ? {quantity:Number(l.rejected),reason:l.reason??''}:undefined,
       bonus:Number(l.bonus || 0), discount:money(l.discount), freight:money(l.freight), cgst:money(l.cgst), sgst:money(l.sgst), igst:money(l.igst) })) };
   const parsed = draft ? orderSchema.safeParse({...fields,dueDate:invoiceDate})
-    : confirmPurchaseSchema.safeParse({...fields,invoicePhoto:attachment.state==='ready'?attachment.photo:undefined,invoiceNumber,invoiceDate,orderId:order?.id, payment:hasPayment ? paymentInput(payment) : undefined});
+    : confirmPurchaseSchema.safeParse({...fields,invoiceLater:invoiceLater || undefined,invoicePhoto:attachment.state==='ready'?attachment.photo:undefined,invoiceNumber,invoiceDate,orderId:order?.id, payment:hasPayment ? paymentInput(payment) : undefined});
   const valid = parsed.success && attachment.state!=='loading' && attachment.state!=='invalid'
     && lines.every(l => l.limit === undefined || (l.refused ? 0 : Number(l.qty))+Number(l.rejected || 0) <= l.limit);
   const total = parsed.success ? parsed.data.lines.reduce((sum,l)=>sum+invoiceLineTotal(l),0) : null;
@@ -86,7 +92,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
     networkMode: 'always',
     mutationFn: () => {
       if (!online || !valid || !parsed.success) throw new Error(t('purchaseInvalid'));
-      return platform.request('POST',draft ? '/purchase-orders' : '/purchases',parsed.data);
+      return platform.request('POST',draft ? '/purchase-orders' : receipt ? '/purchases/'+receipt.id+'/invoice' : '/purchases',parsed.data);
     },
     onSuccess: async () => {
       await Promise.all([client.invalidateQueries({queryKey:['ledger']}),client.invalidateQueries({queryKey:['purchase-orders']}),client.invalidateQueries({queryKey:['inventory']}), client.invalidateQueries({queryKey:['purchases']})]);
@@ -98,27 +104,33 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
   const started = attachment.state!=='empty' || !!payment.amount || !!supplier || !!invoiceNumber || lines.length > 0;
   const editLine = (idx: number, patch: Partial<DraftLine>) => setLines(ls => ls.map((l,i) => i===idx ? {...l,...patch} : l));
   return <Dialog open fullScreen={narrow} fullWidth maxWidth="md" onClose={() => !confirm.isPending && !started && onClose()}>
-    <DialogTitle>{draft ? t('poNew') : t('newPurchase')}{order && ' · PO '+order.number}</DialogTitle>
+    <DialogTitle>{draft ? t('poNew') : receipt ? t('linkInvoice') : t('newPurchase')}{order && ' · PO '+order.number}</DialogTitle>
     <DialogContent>
       <Box component="form" id="receipt-form" onSubmit={e => { e.preventDefault(); if (online && valid && !confirm.isPending) confirm.mutate(); }}>
         <Stack spacing={2} sx={{ pt: 1, minWidth: 0 }}>
-          <Alert severity="info">{t(draft ? 'poScope' : fullyRefused ? 'refuseNotice' : 'purchaseScope')}</Alert>
+          {!draft && !receipt && !fullyRefused && <>
+            <FormControlLabel label={t('invoiceLater')} control={<Checkbox checked={invoiceLater} disabled={!invoiceLater && deferBlocked}
+              onChange={e=>setDefer(e.target.checked)}/>}/>
+            {!invoiceLater && deferBlocked && <Typography variant="body2" color="textSecondary">{t('deferBlocked')}</Typography>}
+          </>}
+          {receipt && <Typography sx={{fontWeight:700,overflowWrap:'anywhere'}}>{receipt.supplierName} · {receipt.deliveryRef} · {formatRupees(receipt.totalPaise)}</Typography>}
+          <Alert severity="info">{t(draft ? 'poScope' : receipt ? 'linkHelp' : invoiceLater ? 'pendingHelp' : fullyRefused ? 'refuseNotice' : 'purchaseScope')}</Alert>
           {order && <><Typography sx={{overflowWrap:'anywhere'}}>{order.supplierName}</Typography><Alert severity="info">{t('poLimit')}</Alert></>}
           <ErrorBanner error={confirm.error} />
           <ErrorBanner error={suppliers.error} onRetry={() => { void suppliers.refetch(); }} />
-          {!order && <Autocomplete options={suppliers.data?.items ?? []} loading={suppliers.isFetching} value={supplier}
+          {!order && !receipt && <Autocomplete options={suppliers.data?.items ?? []} loading={suppliers.isFetching} value={supplier}
             filterOptions={opts => opts} getOptionLabel={s => s.name} isOptionEqualToValue={(a,b) => a.id===b.id}
             onInputChange={(_, v, reason) => { if(reason==='input' || reason==='clear') setSupplierQ(v); }} onChange={(_,s) => setSupplier(s)}
             renderInput={params => <TextField {...params} label={t('purchaseDealer')} size="small" />} />}
           <Stack direction={{xs:'column',sm:'row'}} spacing={1.5}>
-            {!draft && <TextField fullWidth size="small" required label={t(fullyRefused?'refuseReference':'purchaseInvoice')} value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} />}
-            <TextField fullWidth size="small" required type="date" label={t(draft ? 'poDue' : fullyRefused?'refuseDate':'purchaseDate')} value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)} slotProps={{inputLabel:{shrink:true}}} />
+            {!draft && <TextField fullWidth size="small" required label={t(fullyRefused || invoiceLater?'refuseReference':'purchaseInvoice')} value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)} />}
+            <TextField fullWidth size="small" required type="date" label={t(draft ? 'poDue' : fullyRefused || invoiceLater?'refuseDate':'purchaseDate')} value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)} slotProps={{inputLabel:{shrink:true}}} />
           </Stack>
-          {!draft && <PhotoPicker value={attachment} change={setAttachment} disabled={confirm.isPending}/>}
+          {!draft && !invoiceLater && <PhotoPicker value={attachment} change={setAttachment} disabled={confirm.isPending}/>}
           <Divider />
           <Typography variant="h3">{t(draft ? 'poQty' : 'purchaseLines')}</Typography>
           <ErrorBanner error={variants.error} onRetry={() => { void variants.refetch(); }} />
-          {!order && <Autocomplete options={(variants.data?.items ?? []).filter(v=>v.receivable)} loading={variants.isFetching}
+          {!order && !receipt && <Autocomplete options={(variants.data?.items ?? []).filter(v=>v.receivable)} loading={variants.isFetching}
             value={null} inputValue={variantQ} filterOptions={opts=>opts} getOptionLabel={label}
             getOptionDisabled={v => lines.some(l=>l.variant.variantId===v.variantId)}
             onInputChange={(_,v,reason)=>{ if(reason==='input'||reason==='clear') setVariantQ(v); }}
@@ -128,21 +140,21 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
             <Stack spacing={1.5}>
               <Stack direction="row" spacing={1} sx={{ alignItems:'start' }}>
                 <Typography sx={{ flex:1, minWidth:0, fontWeight:650, overflowWrap:'anywhere' }}>{label(l.variant)}{order && ' · '+t('poRemaining')+' '+l.limit}</Typography>
-                <Button size="small" color="error" onClick={()=>setLines(ls=>ls.filter((_,n)=>n!==i))}>{t('purchaseRemove')}</Button>
+                {!receipt && <Button size="small" color="error" onClick={()=>setLines(ls=>ls.filter((_,n)=>n!==i))}>{t('purchaseRemove')}</Button>}
               </Stack>
-              {!draft && <FormControlLabel label={t('refuseLine')} control={<Checkbox checked={!!l.refused}
+              {!draft && !receipt && <FormControlLabel label={t('refuseLine')} control={<Checkbox checked={!!l.refused}
                 onChange={e=>editLine(i,{refused:e.target.checked})}/>}/>}
               {!l.refused && <Stack direction={{xs:'column',sm:'row'}} spacing={1.5}>
-                <TextField fullWidth type="number" size="small" label={t(draft ? 'poQty' : 'purchaseAcceptedQty')} value={l.qty} onChange={e=>editLine(i,{qty:e.target.value})} />
-                <TextField fullWidth size="small" label={t(draft ? 'poRate' : 'purchaseUnitCost')} value={l.cost} onChange={e=>editLine(i,{cost:e.target.value})} />
+                <TextField fullWidth type="number" size="small" disabled={!!receipt} label={t(draft ? 'poQty' : 'purchaseAcceptedQty')} value={l.qty} onChange={e=>editLine(i,{qty:e.target.value})} />
+                <TextField fullWidth size="small" label={t(draft ? 'poRate' : invoiceLater?'estimatedRate':'purchaseUnitCost')} value={l.cost} onChange={e=>editLine(i,{cost:e.target.value})} />
               </Stack>}
               {!draft && <Box component={l.refused?'div':'details'}>
-                {!l.refused && <><Box component="summary" sx={{cursor:'pointer',color:'primary.main',py:0.5}}>{t('billMore')}</Box>
+                {!l.refused && <><Box component="summary" sx={{cursor:'pointer',color:'primary.main',py:0.5}}>{t(receipt?'linkExtras':invoiceLater?'receiveExtras':'billMore')}</Box>
                 <Box sx={{display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',sm:'repeat(3,minmax(0,1fr))'},gap:1.5,pt:1}}>
-                  {extraKeys.map(k=><TextField key={k} size="small" label={t(k)} value={l[k]??''}
+                  {extraKeys.filter(k=>invoiceLater?k==='bonus':!receipt || k!=='bonus').map(k=><TextField key={k} size="small" label={t(k)} value={l[k]??''}
                     onChange={e=>editLine(i,{[k]:e.target.value})}/>)}
                 </Box></>}
-                <Stack spacing={1.5} sx={{mt:1.5}}>
+                {!receipt && <Stack spacing={1.5} sx={{mt:1.5}}>
                   <Typography variant="body2" color="textSecondary">{t(l.refused?'refuseHelp':'rejectionHint')}</Typography>
                   <Stack direction={{xs:'column',sm:'row'}} spacing={1.5}>
                     <TextField type="number" size="small" required={l.refused} label={t('rejectedPieces')} value={l.rejected??''}
@@ -150,12 +162,12 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
                     <TextField fullWidth size="small" required={l.refused || !!l.rejected} label={t('rejectionReason')} value={l.reason??''}
                       slotProps={{htmlInput:{maxLength:240}}} onChange={e=>editLine(i,{reason:e.target.value})}/>
                   </Stack>
-                </Stack>
+                </Stack>}
               </Box>}
             </Stack>
           </Box>)}
           {fullyRefused && hasPayment && <Alert severity="warning" action={<Button onClick={()=>setPayment(blankPayment)}>{t('purchaseRemove')}</Button>}>{t('refusePayment')}</Alert>}
-          {!draft && canPay && (!fullyRefused || hasPayment) && <PaymentFields value={payment} change={setPayment}/>}
+          {!draft && !invoiceLater && canPay && (!fullyRefused || hasPayment) && <PaymentFields value={payment} change={setPayment}/>}
           {!valid && <Typography variant="body2" color="textSecondary">{t(draft ? 'poInvalid' : lines.some(l=>l.refused || l.rejected) ? 'refuseHelp' : 'billError')}</Typography>}
         </Stack>
       </Box>
@@ -163,12 +175,12 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay }: { can
     <DialogActions sx={{ px:2, py:1.5, borderTop:1, borderColor:'divider' }}>
       <Stack direction={{xs:'column',sm:'row'}} spacing={1.5} sx={{ width:'100%', alignItems:{xs:'stretch',sm:'center'} }}>
         <Stack direction="row" spacing={1} sx={{ flex:1, justifyContent:'space-between', alignItems:'center', minWidth:0 }}>
-          <Typography color="textSecondary">{t(draft ? 'poTotal' : 'purchaseTotal')}</Typography>
+          <Typography color="textSecondary">{t(draft ? 'poTotal' : invoiceLater?'estimatedTotal':'purchaseTotal')}</Typography>
           <Typography variant="h2" data-testid="purchase-total" sx={{fontVariantNumeric:'tabular-nums',overflowWrap:'anywhere'}}>{total===null ? "—" : formatRupees(total)}</Typography>
         </Stack>
         <Stack direction="row" spacing={1} sx={{justifyContent:'flex-end'}}>
           <Button onClick={onClose} disabled={confirm.isPending}>{t('cancel')}</Button>
-          <Button type="submit" form="receipt-form" variant="contained" disabled={!online || !valid || confirm.isPending}>{t(draft ? 'poSave' : fullyRefused?'refuseSubmit':'confirmPurchase')}</Button>
+          <Button type="submit" form="receipt-form" variant="contained" disabled={!online || !valid || confirm.isPending}>{t(draft ? 'poSave' : fullyRefused?'refuseSubmit':receipt?'postInvoice':invoiceLater?'receiveOnly':'confirmPurchase')}</Button>
         </Stack>
       </Stack>
     </DialogActions>
@@ -178,6 +190,8 @@ function ReceiptDetail({ id, onClose, online, canPay }: { online:boolean; canPay
   const t=useT(), theme=useTheme(), narrow=useMediaQuery(theme.breakpoints.down('sm'));
   const q=useQuery({queryKey:['purchases',id],queryFn:()=>platform.request('GET','/purchases/'+id) as Promise<PurchaseReceipt>});
   const r=q.data;
+  const [billing,setBilling]=useState(false);
+  if (billing && r?.awaitingInvoice) return <ReceiptEditor receipt={r} online={online} canPay={canPay} onClose={()=>setBilling(false)}/>;
   return <Dialog open fullScreen={narrow} maxWidth="sm" fullWidth onClose={onClose}>
     <DialogTitle>{t('purchaseDetail')}</DialogTitle>
     <DialogContent><Stack spacing={2} sx={{ minWidth:0 }}>
@@ -185,6 +199,8 @@ function ReceiptDetail({ id, onClose, online, canPay }: { online:boolean; canPay
       {q.isPending?<Loading />:r&&<>
         <Typography sx={{ fontWeight:700, overflowWrap:'anywhere' }}>{r.supplierName} · {r.invoiceNumber}</Typography>
         <Typography color="textSecondary">{r.invoiceDate}{r.orderNumber && ' · PO '+r.orderNumber}</Typography>
+        {r.deliveryRef && !r.awaitingInvoice && <Typography sx={{overflowWrap:'anywhere'}}>{t('refuseReference')} · {r.deliveryRef} · {r.deliveryDate} · {t('estimatedTotal')} {formatRupees(r.estimatePaise!)}</Typography>}
+        {!!r.awaitingInvoice && <Button variant="contained" disabled={!online} onClick={()=>setBilling(true)}>{t('linkInvoice')}</Button>}
         {r.hasInvoicePhoto && <ViewPhoto id={r.id} online={online}/>}
         {r.lines.map(l=><Box key={l.id} sx={{ p:1.5, border:'1px solid',borderColor:'divider',borderRadius:2 }}>
           <Typography sx={{ fontWeight:650,overflowWrap:'anywhere' }}>{[l.productName,l.sku,l.size,l.color].filter(Boolean).join(' · ')}</Typography>
@@ -193,9 +209,9 @@ function ReceiptDetail({ id, onClose, online, canPay }: { online:boolean; canPay
           {extraKeys.map(k=>l[k] ? <Typography variant="body2" key={k}>{t(k).replace(/\s*₹$/, '')} {k==='bonus'?l[k]:formatRupees(l[k])}</Typography> : null)}
           <Typography sx={{fontWeight:700}}>{formatRupees(l.totalPaise)}</Typography>
         </Box>)}
-        <Typography variant="h2">{t('purchaseTotal')}: {formatRupees(r.totalPaise)}</Typography>
-        <Alert severity="info">{t(r.quantity?'purchasePayableInfo':'refusedSaved')}</Alert>
-        {canPay && r.quantity>0 && <DealerPayments receipt={r} online={online}/>}
+        <Typography variant="h2">{t(r.awaitingInvoice?'estimatedTotal':'purchaseTotal')}: {formatRupees(r.totalPaise)}</Typography>
+        <Alert severity="info">{t(r.awaitingInvoice?'pendingSaved':r.quantity?'purchasePayableInfo':'refusedSaved')}</Alert>
+        {canPay && !r.awaitingInvoice && r.quantity>0 && <DealerPayments receipt={r} online={online}/>}
       </>}
     </Stack></DialogContent><DialogActions><Button onClick={onClose}>{t('close')}</Button></DialogActions>
   </Dialog>;
@@ -218,12 +234,12 @@ function PurchaseList({online,canPay}:{online:boolean;canPay:boolean}) {
                 <Box sx={{flex:1,minWidth:0}}>
                   <Typography sx={{fontWeight:700,overflowWrap:'anywhere'}}>{r.supplierName}</Typography>
                   <Typography variant="body2" sx={{overflowWrap:'anywhere'}}>{r.invoiceNumber} · {r.invoiceDate}</Typography>
-                </Box><StatusChip tone={r.quantity===0?'error':r.rejectedQuantity?'warning':'success'} label={t(r.quantity===0?'refused':r.rejectedQuantity?'mixedReceipt':'purchaseReceived')}/>
+                </Box><StatusChip tone={r.awaitingInvoice?'warning':r.quantity===0?'error':r.rejectedQuantity?'warning':'success'} label={t(r.awaitingInvoice?'pendingInvoice':r.quantity===0?'refused':r.rejectedQuantity?'mixedReceipt':'purchaseReceived')}/>
               </Stack>
               <Typography>{t('purchaseAcceptedQty')}: {r.quantity.toLocaleString('en-IN')}</Typography>
-              <Typography sx={{fontWeight:650}}>{t('purchaseTotal')}: {formatRupees(r.totalPaise)}</Typography>
+              <Typography sx={{fontWeight:650}}>{t(r.awaitingInvoice?'estimatedTotal':'purchaseTotal')}: {formatRupees(r.totalPaise)}</Typography>
               {r.rejectedQuantity>0 && <Typography>{t('rejectedPieces')}: {r.rejectedQuantity.toLocaleString('en-IN')}</Typography>}
-              {canPay && r.quantity>0 && <Typography>{t('billDue')} {formatRupees(r.totalPaise-r.paidPaise)}</Typography>}
+              {canPay && !r.awaitingInvoice && r.quantity>0 && <Typography>{t('billDue')} {formatRupees(r.totalPaise-r.paidPaise)}</Typography>}
               <Button variant="outlined" size="small" sx={{alignSelf:'flex-start'}} onClick={()=>setDetail(r.id)}>{t('purchaseDetail')}</Button>
             </Stack>
           </Box>)}

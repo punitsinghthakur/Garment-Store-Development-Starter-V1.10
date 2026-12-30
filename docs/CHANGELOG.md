@@ -1,5 +1,9 @@
 # Documentation and application changelog
 
+## 2026-12-30 — v0.3.0-alpha.9 (branch build, unreleased)
+- M03/F08 and F19, migration 14. Choose **Receive now, add invoice later** to record stock at estimated rates. Open the receipt and choose **Add supplier invoice** to enter actual rates, charges, an optional photo and payment.
+- Each delivery accepts one invoice. The dealer, accepted variants, quantities and bonuses stay fixed. Original delivery details remain searchable. The journal clears the estimate and posts the actual payable without adding pieces again.
+
 ## 2026-12-30 — v0.3.0-alpha.8 (branch build, unreleased)
 - GitHub CI 52753306159 and Windows installer 52753306165 passed on 92a8601.
 - M03/F08, migration 13. A delivery can have fully rejected variants or be refused in full. Rejection records keep the dealer, reference, date, order link, variant snapshots, reasons and optional photo. Only accepted items post to inventory and supplier accounts.

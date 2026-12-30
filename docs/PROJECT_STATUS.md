@@ -1,9 +1,20 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M03 in progress (v0.3.0-alpha.8, local branch `m03-purchase-stock`)**. Owner requested continuing after alpha.7. Next gate is owner review of rejected deliveries on the test PC.
+Current milestone: **M03 in progress (v0.3.0-alpha.9, local branch `m03-purchase-stock`)**. Next gate is owner review of receiving stock before invoicing on the test PC.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Receive stock before the supplier invoice (alpha.9, 2026-12-30)
+- [x] M03 F08/F19 migration 14. In Stock → Purchases → New receipt, select **Receive now, add invoice later** and enter a delivery reference and estimated rates. Accepted pieces including bonuses enter inventory once. The estimated value is credited to goods received but not invoiced. Payments are blocked until billing.
+- [x] Open **Receipt details → Add supplier invoice**. One invoice per receipt, with dealer, variants, quantities and bonuses fixed. The actual bill clears the estimate, adjusts inventory value by the difference and posts the supplier payable once. Record optional payment and photo here. Both references are searchable. Use a unique reference for each delivery to the same dealer.
+- [x] Electron purchases passed. Received 3 pieces at ₹500, billed at ₹550 and recorded ₹500 paid. Stock went from 112 to 115 and remained 115 with ₹1,150 due. Synthetic screenshots show the [pending receipt](screenshots/v0.3.0-alpha.9/pending-receipt.png), [invoice entry](screenshots/v0.3.0-alpha.9/link-invoice.png) and [linked invoice at phone width](screenshots/v0.3.0-alpha.9/linked-invoice.png).
+- [x] UI suite passed 9 checks including English and Hindi, theme persistence, 360–1920 px and no external loads. Dealer E2E, catalog (8) and access (9) passed.
+- [x] Node 24 `scripts/verify.mjs test --maxWorkers=2` passed 78/78 in 10 files. Lint and typecheck passed. The first partial-order test attempted receipt against a draft and got 409. The final test checks that rejection, then sends and confirms the order before receiving. Both upward and downward cost adjustments passed.
+- [x] Unpacked alpha.8 → alpha.9 passed 14 desktop checks and pre-migration backup. Startup under concurrent packaging took 38.1 s. Unsigned `artifacts/v0.3.0-alpha.9/GarmentStorePOC-Setup-0.3.0-alpha.9-x64.exe` SHA-256 verified `8857ec88e30d9a0f3bb681f34fa4cde7b951573993d77953c6229ff680bf5ec2`.
+- [x] Verified a backup of the test shop before running the local installer. Existing login appeared in 5.1 s. Schema 14 integrity and foreign key checks passed with 10 products, one receipt, one dealer and one user retained. Installed EXE passed purchases E2E on a temporary shop.
+- [ ] Not Run on alpha.9 — remote CI and installer workflow, LAN pairing, physical Android, scanner, camera, paper printer, clean or 4 GB PC and accountant review.
+- [ ] Owner PC review before M04. Verify pending receipt, invoice lookup, amount due and unchanged stock after billing. Multiple attachments, advances and reversals remain open.
 
 ## Fully rejected deliveries and variants (alpha.8, 2026-12-30)
 - [x] F08 migration 13 adds an immutable refusal record and variant snapshots. Rejected deliveries appear alongside receipts in Stock → Purchases. A refusal has no inventory, batch, payable or payment. Rejected pieces remain pending against an order. This is for goods refused at delivery. Already accepted goods belong to F17.

@@ -12,7 +12,7 @@ const variantSelect = `SELECT v.id AS variantId, p.name AS productName, v.sku, c
   (v.active=1 AND p.active=1) AS receivable FROM variants v JOIN products p ON p.id=v.product_id
   LEFT JOIN catalog_terms sz ON sz.id=v.size_id LEFT JOIN catalog_terms cl ON cl.id=v.color_id
   LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.store_id=?`;
-const purchaseSelect = `SELECT id, supplier_id AS supplierId, supplier_name AS supplierName, invoice_number AS invoiceNumber,
+const purchaseSelect = `SELECT id, awaiting_invoice AS awaitingInvoice,delivery_ref AS deliveryRef,delivery_date AS deliveryDate,estimate_paise AS estimatePaise, supplier_id AS supplierId, supplier_name AS supplierName, invoice_number AS invoiceNumber,
   invoice_date AS invoiceDate, received_at AS receivedAt, total_paise AS totalPaise, quantity,
   (SELECT coalesce(sum(j.debit_paise),0) FROM supplier_payments m
     JOIN journal_entries e ON e.source_type='supplier_payment' AND e.source_id=m.id AND e.store_id=m.store_id
@@ -21,7 +21,7 @@ const purchaseSelect = `SELECT id, supplier_id AS supplierId, supplier_name AS s
     WHERE i.purchase_id=purchases.id) +
   (SELECT coalesce(sum(v.quantity),0) FROM rejected_variants v WHERE v.purchase_id=purchases.id OR v.rejected_id=purchases.id)
     AS rejectedQuantity,
-  (SELECT number FROM purchase_orders WHERE id=purchases.order_id) AS orderNumber FROM delivery_history AS purchases`;
+  (SELECT number FROM purchase_orders WHERE id=purchases.order_id) AS orderNumber FROM purchase_history AS purchases`;
 const indiaDate = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 const checksum = (bytes:Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -59,10 +59,10 @@ export class PurchaseService {
     return { total, items: rows.map(r => ({ ...r, receivable: !!r.receivable })) };
   }
   list(q: Query, userId: string): PurchasePage {
-    const where = " WHERE store_id=? AND (?='' OR instr(lower(invoice_number),lower(?))>0 OR instr(lower(supplier_name),lower(?))>0)";
-    const params = [this.storeId(userId), q.q, q.q, q.q];
+    const where = " WHERE store_id=? AND (?='' OR instr(lower(invoice_number),lower(?))>0 OR instr(lower(supplier_name),lower(?))>0 OR instr(lower(delivery_ref),lower(?))>0)";
+    const params = [this.storeId(userId), q.q, q.q, q.q, q.q];
     return {
-      total: this.db.prepare('SELECT count(*) FROM delivery_history' + where).pluck().get(...params) as number,
+      total: this.db.prepare('SELECT count(*) FROM purchase_history' + where).pluck().get(...params) as number,
       items: this.db.prepare(purchaseSelect + where + ' ORDER BY received_at DESC,id LIMIT ? OFFSET ?')
         .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as PurchaseSummary[],
     };
@@ -73,7 +73,7 @@ export class PurchaseService {
     const lines = this.db.prepare(`SELECT i.id, i.variant_id AS variantId,i.product_name AS productName,i.sku,i.size,i.color,i.quantity,
       i.unit_cost_paise AS unitCostPaise,i.bonus,i.discount,i.freight,i.cgst,i.sgst,i.igst,i.hsn,
       i.total_paise-i.discount+i.freight+i.cgst+i.sgst+i.igst AS totalPaise,b.id AS batchId
-      FROM purchase_items i JOIN purchase_batches b ON b.purchase_item_id=i.id WHERE i.purchase_id=? ORDER BY i.rowid`).all(id) as PurchaseLine[];
+      FROM valued_purchase_items i JOIN purchase_batches b ON b.purchase_item_id=i.id WHERE i.purchase_id=? ORDER BY i.sequence`).all(id) as PurchaseLine[];
     const rejected=this.db.prepare(`SELECT r.item_id AS itemId,r.quantity,r.reason FROM purchase_rejections r
       JOIN purchase_items i ON i.id=r.item_id WHERE i.purchase_id=?`).all(id) as {itemId:string;quantity:number;reason:string}[];
     const byId=new Map(rejected.map(r=>[r.itemId,{quantity:r.quantity,reason:r.reason}]));
@@ -171,7 +171,7 @@ export class PurchaseService {
     const storeId = this.storeId(userId);
     const from = ` FROM journal_lines j JOIN journal_entries e ON e.id=j.entry_id
       LEFT JOIN supplier_payments m ON e.source_type='supplier_payment' AND m.id=e.source_id
-      LEFT JOIN purchases p ON p.id=coalesce(m.purchase_id,e.source_id) AND p.store_id=e.store_id
+      LEFT JOIN purchase_history p ON p.id=coalesce(m.purchase_id,e.source_id) AND p.store_id=e.store_id
       WHERE j.account='supplier_payable' AND j.supplier_id=? AND e.store_id=?`;
     const summary = this.db.prepare('SELECT count(*) AS total,coalesce(sum(credit_paise-debit_paise),0) AS balancePaise'+from)
       .get(supplierId,storeId) as Pick<DealerLedger,'total'|'balancePaise'>;
@@ -200,6 +200,7 @@ export class PurchaseService {
     const invoice=this.db.prepare(purchaseSelect+' WHERE id=? AND store_id=?').get(id,storeId) as PurchaseSummary|undefined;
     if (!invoice) throw new NotFoundException('Purchase not found');
     const {amountPaise,mode,reference}=input.payment;
+    if (invoice.awaitingInvoice) throw new ConflictException('Record the supplier invoice before payment');
     if (amountPaise>invoice.totalPaise-invoice.paidPaise) throw new ConflictException('Payment exceeds invoice balance');
     const payment=randomUUID(),entry=randomUUID();
     this.db.prepare('INSERT INTO supplier_payments VALUES(?,?,?,?,?,?,?)')
@@ -212,6 +213,66 @@ export class PurchaseService {
     this.store.audit(actor,'supplier.payment',payment);
     return true;
   }
+  private checkedReference(storeId:string,input:ConfirmPurchase,receiptId='') {
+    const key=input.invoiceNumber.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+    const args=[storeId,input.supplierId,key];
+    if (this.db.prepare('SELECT 1 FROM delivery_history WHERE store_id=? AND supplier_id=? AND invoice_key=? AND id<>?').get(...args,receiptId)
+        || this.db.prepare('SELECT 1 FROM linked_invoices WHERE store_id=? AND supplier_id=? AND invoice_key=?').get(...args))
+      throw new ConflictException('This supplier invoice was already received');
+    return key;
+  }
+
+  linkInvoice(id:string,input:ConfirmPurchase,userId:string,actor:string) {
+    const storeId=this.storeId(userId);
+    const digest=createHash('sha256').update(JSON.stringify([id,input])).digest('hex');
+    const created=this.db.transaction(()=>{
+      const prior=this.db.prepare('SELECT request_hash FROM linked_invoices WHERE store_id=? AND request_id=?')
+        .pluck().get(storeId,input.requestId);
+      if (prior) {
+        if (prior!==digest) throw new ConflictException('Invoice request already used');
+        return false;
+      }
+      const receipt=this.get(id,userId);
+      if (!receipt.awaitingInvoice || receipt.supplierId!==input.supplierId)
+        throw new ConflictException('This receipt is not awaiting an invoice for this dealer');
+      if (input.invoiceDate>indiaDate()) throw new BadRequestException('Invoice date cannot be in the future');
+      const key=this.checkedReference(storeId,input,id);
+      const lines=receipt.lines.filter(l=>l.quantity>0);
+      const prices=new Map(input.lines.map(l=>[l.variantId,l]));
+      if (lines.length!==prices.size || lines.some(l=>{
+        const p=prices.get(l.variantId);
+        return !p || p.quantity!==l.quantity || (p.bonus??0)!==(l.bonus??0);
+      })) throw new ConflictException('Invoice items must match the receipt');
+      const total=input.lines.reduce((sum,l)=>sum+invoiceLineTotal(l),0);
+      const at=new Date().toISOString();
+      this.db.prepare('INSERT INTO linked_invoices VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id,storeId,input.supplierId,input.requestId,digest,input.invoiceNumber,key,input.invoiceDate,total,at,actor);
+      const add=this.db.prepare('INSERT INTO linked_invoice_items VALUES(?,?,?,?,?,?,?,?)');
+      for(const line of lines) {
+        const p=prices.get(line.variantId)!;
+        add.run(line.id,id,p.unitCostPaise,p.discount??0,p.freight??0,p.cgst??0,p.sgst??0,p.igst??0);
+      }
+      if (input.invoicePhoto) {
+        const photo=validatedPhoto(input.invoicePhoto);
+        this.db.prepare("INSERT INTO purchase_photos VALUES(?,'image/jpeg',?,?,?,?)")
+          .run(id,photo,checksum(photo),at,actor);
+        this.store.audit(actor,'purchase.photo.attach',id);
+      }
+      // Clear the receipt estimate, applying only the value difference to inventory.
+      const entry=randomUUID(),delta=total-receipt.totalPaise;
+      this.db.prepare("INSERT INTO journal_entries VALUES(?,?,'supplier_invoice',?,?,?)").run(entry,storeId,id,at,actor);
+      const post=this.db.prepare('INSERT INTO journal_lines(entry_id,account,supplier_id,debit_paise,credit_paise) VALUES(?,?,?,?,?)');
+      post.run(entry,'goods_received_not_invoiced',input.supplierId,receipt.totalPaise,0);
+      if (delta) post.run(entry,'inventory',null,Math.max(0,delta),Math.max(0,-delta));
+      post.run(entry,'supplier_payable',input.supplierId,0,total);
+      this.store.audit(actor,'purchase.invoice',id);
+      if (input.payment) this.postPayment(id,{requestId:'invoice:'+id,payment:input.payment},storeId,actor);
+      return true;
+    })();
+    if (created) this.store.bump();
+    return this.get(id,userId);
+  }
+
   confirm(input: ConfirmPurchase, userId: string, actor: string): PurchaseReceipt {
     const storeId = this.storeId(userId);
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
@@ -235,9 +296,7 @@ export class PurchaseService {
       if (input.invoiceDate > indiaDate()) throw new BadRequestException('Invoice date cannot be in the future');
       const supplier = this.db.prepare('SELECT name FROM suppliers WHERE id=? AND store_id=? AND active=1').pluck().get(input.supplierId,storeId);
       if (typeof supplier !== 'string') throw new BadRequestException('Choose an active dealer');
-      const invoiceKey = input.invoiceNumber.normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
-      if (this.db.prepare('SELECT 1 FROM delivery_history WHERE store_id=? AND supplier_id=? AND invoice_key=?').get(storeId,input.supplierId,invoiceKey))
-        throw new ConflictException('This supplier invoice was already received');
+      const invoiceKey=this.checkedReference(storeId,input);
       const photo=input.invoicePhoto ? validatedPhoto(input.invoicePhoto) : undefined;
       const total = input.lines.reduce((n,l)=>n + invoiceLineTotal(l),0);
       const quantity = input.lines.reduce((n,l)=>n+l.quantity+(l.bonus ?? 0),0);
@@ -251,8 +310,8 @@ export class PurchaseService {
           .run(...header,photo ?? null,photo ? checksum(photo) : null);
       } else {
         this.db.prepare(`INSERT INTO purchases(id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,
-          invoice_key,invoice_date,received_at,actor,order_id,total_paise,quantity) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-          .run(...header,total,quantity);
+          invoice_key,invoice_date,received_at,actor,order_id,total_paise,quantity,invoice_later) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(...header,total,quantity,input.invoiceLater ? 1:0);
         if (photo) this.db.prepare("INSERT INTO purchase_photos VALUES(?,'image/jpeg',?,?,?,?)")
           .run(purchase,photo,checksum(photo),at,actor);
       }
@@ -294,8 +353,8 @@ export class PurchaseService {
       this.db.prepare("INSERT INTO journal_entries VALUES(?,?,'purchase',?,?,?)").run(entry,storeId,purchase,at,actor);
       const posting = this.db.prepare('INSERT INTO journal_lines(entry_id,account,supplier_id,debit_paise,credit_paise) VALUES(?,?,?,?,?)');
       posting.run(entry,'inventory',null,total,0);
-      posting.run(entry,'supplier_payable',input.supplierId,0,total);
-      this.store.audit(actor,'purchase.confirm',purchase);
+      posting.run(entry,input.invoiceLater?'goods_received_not_invoiced':'supplier_payable',input.supplierId,0,total);
+      this.store.audit(actor,input.invoiceLater?'purchase.receive':'purchase.confirm',purchase);
       if (input.payment) this.postPayment(purchase,{requestId:'receipt:'+purchase,payment:input.payment},storeId,actor);
       created = true;
       return purchase;

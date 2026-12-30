@@ -37,7 +37,7 @@ import {
   DEFAULT_LAN_PORT,
   isAdministrator,
   supplierQuerySchema,
-  payInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
+  payInvoiceSchema, linkInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
   stockQuerySchema,
   createSupplierSchema,
   updateSupplierSchema,
@@ -250,6 +250,12 @@ class ApiController {
   purchase(@Param('id') id: string, @Req() req: Req) {
     this.purchaseAdmin(req);
     return this.purchases.get(id,req.user.id);
+  }
+  @Allow('device') @Needs('purchases.manage') @Post('purchases/:id/invoice')
+  linkInvoice(@Param('id') id:string, @Body(new Zod(linkInvoiceSchema)) b:z.infer<typeof linkInvoiceSchema>, @Req() req:Req) {
+    this.purchaseAdmin(req);
+    if (b.payment) this.paymentAdmin(req);
+    return this.purchases.linkInvoice(id,b,req.user.id,req.actor);
   }
   @Allow('device') @Needs('purchases.manage') @Post('purchases')
   confirmPurchase(@Body(new Zod(confirmPurchaseSchema)) b: z.infer<typeof confirmPurchaseSchema>, @Req() req: Req) {

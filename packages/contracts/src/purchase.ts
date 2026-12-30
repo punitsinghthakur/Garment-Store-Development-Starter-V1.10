@@ -71,8 +71,12 @@ export const confirmPurchaseSchema = purchaseFields.extend({
   payment: paymentSchema.optional(),
   orderId: z.string().uuid().optional(),
   invoicePhoto: invoicePhoto.optional(),
+  invoiceLater: z.literal(true).optional(),
 }).strict().superRefine((p,ctx)=>{
   checkLines(p,ctx);
+  if (p.invoiceLater && (p.payment || p.invoicePhoto || !p.lines.some(l=>l.quantity>0)
+      || p.lines.some(l=>l.discount || l.freight || l.cgst || l.sgst || l.igst)))
+    ctx.addIssue({code:'custom',message:'Only enter estimated rates until invoiced'});
   const total = p.lines.reduce((n,l)=>n+invoiceLineTotal(l),0);
   if (p.lines.some(l=>l.quantity === 0
       ? !l.rejection || l.unitCostPaise!==0 || !!(l.bonus || l.discount || l.freight || l.cgst || l.sgst || l.igst)
@@ -82,6 +86,8 @@ export const confirmPurchaseSchema = purchaseFields.extend({
   if (p.lines.some(l=>l.igst) && p.lines.some(l=>l.cgst || l.sgst))
     ctx.addIssue({code:'custom',message:'Use either IGST or CGST and SGST'});
 });
+export const linkInvoiceSchema = confirmPurchaseSchema.refine(p=>!p.invoiceLater && !p.orderId
+  && p.lines.every(l=>l.quantity>0 && !l.rejection),'Invoice must match the received items');
 export const orderSchema = purchaseFields.extend({ dueDate: date, lines: z.array(purchaseLineSchema).min(1).max(100) }).superRefine(checkLines);
 export type NewOrder = z.infer<typeof orderSchema>;
 export const orderActionSchema = z.object({ state: z.enum(['sent','confirmed','cancelled']) });
@@ -99,6 +105,10 @@ export interface PurchaseLine extends InvoiceLine {
   quantity: number; unitCostPaise: number; totalPaise: number; batchId: string | null;
 }
 export interface PurchaseSummary {
+  awaitingInvoice: 0 | 1;
+  deliveryRef: string | null;
+  deliveryDate: string | null;
+  estimatePaise: number | null;
   rejectedQuantity: number;
   paidPaise: number;
   orderNumber?: number | null;
