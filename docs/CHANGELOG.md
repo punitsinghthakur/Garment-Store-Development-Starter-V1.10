@@ -1,6 +1,7 @@
 # Documentation and application changelog
 
 ## 2026-12-30 — v0.4.0-alpha.1 (branch build, unreleased)
+- GitHub CI 52765263331 and Windows installer 52765263018 passed on 7958bf9.
 - Started M04 after owner PC review. F10 migration 15 records versioned stock limits per store and variant. Users with stock.manage can set minimum, critical and target quantities or restore the product setting.
 - Inventory displays availability and a text status per size and colour. Filter to low, critical and out-of-stock variants. Replenishment updates the list. Scheduled alerts are pending.
 

@@ -12,7 +12,9 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] Electron UI (9), dealers, catalog (8 including 5,000 variant import) and access (9) passed. T26–T30 regression included English and Hindi at 360–1920 px, theme persistence and no external loads.
 - [x] Unpacked v0.3.0-alpha.9 → v0.4.0-alpha.1 passed 14 desktop checks plus pre-migration backup. Startup took 16.9 s under concurrent packaging. Local unsigned `artifacts/v0.4.0-alpha.1/GarmentStorePOC-Setup-0.4.0-alpha.1-x64.exe` SHA-256 verified `66b3898cef68b474036f7e120bcb2e17e01aa79b9646679150f023d2c21a644f`.
 - [x] Verified backup before local installation. Existing shop login appeared in 6.6 s. Schema 15 integrity and foreign keys passed. Retained 10 products, one receipt, one supplier and one user. Installed EXE passed stock limits, filtering, reset and purchases with a temporary shop.
-- [ ] Not Run for this build — GitHub Actions, physical Android, LAN pairing, camera, barcode hardware, paper printer, clean/4 GB PC and accountant review.
+- [x] GitHub CI 52765263331 passed all seven jobs on 7958bf9, including 79 tests, lint, typecheck and stock limits E2E. Reviewed artifact 18247680162 at phone width. XL with five pieces shows low stock for minimum 10, critical 3 and target 20.
+- [x] Windows installer 52765263018 passed. Downloaded artifact 18246223253 and matched the EXE SHA-256 `2ac5b5ee4e2903941e350bce8f576456d36a505bea22bbbc09316905892ac0a4` to the manifest and build log. PC testing used the local installer. GitHub warned that the v4 actions targeting Node 20 ran under Node 24.
+- [ ] Not Run for this build — physical Android, LAN pairing, camera, barcode hardware, paper printer, clean/4 GB PC and accountant review.
 - [ ] Owner PC review of limits, replenishment and filter. Next M04 work includes persisted alert episodes and daily reminder catch-up (F10/F24, T07), category and bulk defaults, reorder drafts and counted stock reconciliation/adjustments (F09).
 
 ## Receive stock before the supplier invoice (alpha.9, 2026-12-30)
