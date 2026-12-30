@@ -31,7 +31,7 @@ function DealerEditor({ initial, online, onClose }: { initial: Supplier | null; 
   });
   const field = (k: TextFieldKey, label: TextKey | 'PAN', more = {}) => <TextField fullWidth size="small" label={label === 'PAN' ? 'PAN' : t(label)}
     value={profile[k]} onChange={(e) => setProfile({ ...profile, [k]: e.target.value })} {...more} />;
-  return <Dialog open fullScreen={narrow} maxWidth="sm" fullWidth onClose={() => !save.isPending && onClose()}>
+  return <Dialog open fullScreen={narrow} maxWidth="sm" fullWidth onClose={(_, reason) => reason !== 'backdropClick' && !save.isPending && onClose()}>
     <DialogTitle>{t(initial ? 'editDealer' : 'addDealer')}</DialogTitle>
     <DialogContent>
       <Box component="form" id="dealer-form" onSubmit={(e) => { e.preventDefault(); if (online && valid && !save.isPending) save.mutate(); }}>
@@ -50,7 +50,7 @@ function DealerEditor({ initial, online, onClose }: { initial: Supplier | null; 
             <TextField fullWidth size="small" label={t('dealerCredit')} value={limit} onChange={(e) => setLimit(e.target.value)} />
           </Stack>
           {initial && <FormControlLabel label={t('active')} control={<Switch checked={active} onChange={(_, checked) => setActive(checked)} />} />}
-          {!valid && <Typography variant="body2" color="text.secondary">{t('dealerInvalid')}</Typography>}
+          {!valid && <Typography variant="body2" color="textSecondary">{t('dealerInvalid')}</Typography>}
         </Stack>
       </Box>
     </DialogContent>
@@ -77,11 +77,11 @@ export function Dealers({ online }: { online: boolean }) {
       <Stack spacing={2} sx={{ minWidth: 0 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
           <TextField fullWidth size="small" label={t('dealerSearch')} sx={{ minWidth: 0 }} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} sx={{ flexShrink: 0, '& button': { whiteSpace: 'nowrap' } }}>
             {(['active', 'archived'] as const).map(s => <Button key={s} variant={s === status ? 'contained' : 'outlined'} onClick={() => { setStatus(s); setPage(0); }}>{t(s)}</Button>)}
           </Stack>
         </Stack>
-        <Typography variant="body2" color="text.secondary">{t('dealerCount')}: {total.toLocaleString('en-IN')}</Typography>
+        <Typography variant="body2" color="textSecondary">{t('dealerCount')}: {total.toLocaleString('en-IN')}</Typography>
         <ErrorBanner error={list.error} onRetry={() => { void list.refetch(); }} />
         {list.isPending ? <Loading /> : !list.error && !rows.length ? <Empty icon="shop" text={t('dealerNoResults')} /> : (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2,minmax(0,1fr))' }, gap: 1.5 }}>
@@ -90,15 +90,15 @@ export function Dealers({ online }: { online: boolean }) {
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
                     <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{d.name}</Typography>
-                    {d.company && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{d.company}</Typography>}
+                    {d.company && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{d.company}</Typography>}
                   </Box>
                   <StatusChip tone={d.active ? 'success' : 'neutral'} label={t(d.active ? 'active' : 'archived')} />
                 </Stack>
                 {d.contactPerson && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{t('dealerContact')}: {d.contactPerson}</Typography>}
                 {d.phone && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{t('phone')}: {d.phone}</Typography>}
                 {d.gstin && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>GSTIN: {d.gstin}</Typography>}
-                <Typography variant="body2" color="text.secondary">{t('dealerTerms')}: {d.paymentTermsDays} {t('dealerDays')}</Typography>
-                {d.creditLimitPaise !== null && <Typography variant="body2">{t('dealerCredit')}: {formatRupees(d.creditLimitPaise)}</Typography>}
+                <Typography variant="body2" color="textSecondary">{t('dealerTermsShort')}: {d.paymentTermsDays} {t('dealerDays')}</Typography>
+                {d.creditLimitPaise !== null && <Typography variant="body2">{t('dealerCreditShort')}: {formatRupees(d.creditLimitPaise)}</Typography>}
                 <Button size="small" startIcon={<Icon name="edit" />} variant="outlined" sx={{ alignSelf: 'flex-start' }} disabled={!online} onClick={() => setEditing(d)}>{t('editDealer')}</Button>
               </Stack>
             </Box>)}

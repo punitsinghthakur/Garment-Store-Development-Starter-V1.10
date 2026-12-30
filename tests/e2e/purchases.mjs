@@ -76,6 +76,9 @@ try {
   assert(totalBox && totalBox.y >= 0 && totalBox.y+totalBox.height <= 844);
   await page.waitForFunction(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth,undefined,{timeout:5000});
   await shot('receipt-editor-phone-width');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  assert.equal(await page.getByTestId('purchase-line').count(),1,'Escape must not discard a typed receipt');
   await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
   await page.getByRole('dialog').waitFor({state:'detached'});
   assert.equal(await page.getByTestId('purchase-card').count(),1);

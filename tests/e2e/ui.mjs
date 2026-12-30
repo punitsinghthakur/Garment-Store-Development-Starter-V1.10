@@ -143,6 +143,18 @@ try {
     await noOverflow(`variant ${label}`);
     await page.getByRole('dialog').getByRole('button', { name: word('Close', 'बंद करें'), exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await nav(page, word('Stock', 'स्टॉक'));
+    await page.getByTestId('stock-card').first().waitFor();
+    await noOverflow(`stock ${label}`);
+    await shot(`stock-${label}`);
+    await page.getByRole('tab').nth(1).click();
+    await page.getByTestId('purchase-card').waitFor();
+    await noOverflow(`purchases ${label}`);
+    await shot(`purchases-${label}`);
+    await nav(page, word('Dealers', 'डीलर'));
+    await page.getByTestId('dealer-card').waitFor();
+    await noOverflow(`dealers ${label}`);
+    await shot(`dealers-${label}`);
     await nav(page, word('Technical test', 'तकनीकी जाँच'));
     await noOverflow(`test ${label}`);
     await nav(page, word('Settings', 'सेटिंग'));
@@ -154,6 +166,10 @@ try {
     }
   }
   if (part !== 'look') {
+  const profile = { name: 'श्री लक्ष्मी टेक्सटाइल एंड गारमेंट ट्रेडिंग कंपनी', company: 'Sample Wholesale Textiles Private Limited', contactPerson: 'Demo Contact', phone: '9000000000', whatsapp: '', email: '', address: '', gstRegistered: false, gstin: '', pan: '', paymentTermsDays: 30, creditLimitPaise: 50000000 };
+  const dealer = (await api(page, 'POST', '/suppliers', { requestId: crypto.randomUUID(), profile })).body;
+  const [some] = (await api(page, 'GET', '/inventory')).body.items;
+  assert.equal((await api(page, 'POST', '/purchases', { requestId: crypto.randomUUID(), supplierId: dealer.id, invoiceNumber: 'SAMPLE/2025-26/000123', invoiceDate: '2025-06-01', lines: [{ variantId: some.variantId, quantity: 24, unitCostPaise: 45050 }] })).status, 201);
   for (const [w, h, scale] of [[1366, 768, 1], [1920, 1080, 1], [1093, 614, 1.25]]) { await size(w, h, scale); await tour(`${w}`); }
   await size(360, 740); await tour('phone-360');
   await size(430, 932); await tour('phone-430');

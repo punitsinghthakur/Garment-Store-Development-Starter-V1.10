@@ -40,7 +40,13 @@ export class SupplierService {
   create(input: z.infer<typeof createSupplierSchema>, userId: string, actor: string): Supplier {
     const store = this.storeId(userId);
     const old = this.db.prepare('SELECT id FROM suppliers WHERE store_id = ? AND request_id = ?').pluck().get(store, input.requestId) as string | undefined;
-    if (old) return this.get(old, userId);
+    if (old) {
+      const saved = this.get(old, userId);
+      // The first answer was lost and the form was corrected before saving again: say so, do not drop the correction.
+      if ((Object.keys(input.profile) as (keyof SupplierProfile)[]).some((k) => saved[k] !== input.profile[k]))
+        throw new ConflictException('This dealer was already saved with different details; open it from the list');
+      return saved;
+    }
     const id = randomUUID();
     const at = new Date().toISOString();
     this.db.transaction(() => {

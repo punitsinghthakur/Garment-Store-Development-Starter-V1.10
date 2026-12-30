@@ -13,6 +13,7 @@ test('dealer CRUD, retry, search, validation, audit and archive/restore', async 
   expect(first.body).toMatchObject({ ...profile, version: 1, active: true });
   const id = first.body.id;
   expect((await b.desktop('POST', '/suppliers', make)).body.id).toBe(id);
+  expect((await b.desktop('POST', '/suppliers', { ...make, profile: { ...profile, phone: '9111111111' } })).status).toBe(409);
   expect((await b.desktop('GET', '/suppliers?q=Textiles')).body).toMatchObject({ total: 1, items: [{ id }] });
   expect((await b.desktop('GET', '/suppliers?q=not-found')).body.total).toBe(0);
   expect((await b.desktop('GET', '/suppliers?page=-1')).status).toBe(400);

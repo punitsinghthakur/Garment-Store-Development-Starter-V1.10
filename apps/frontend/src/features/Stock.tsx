@@ -28,18 +28,18 @@ function StockList() {
     <Stack spacing={2} sx={{ minWidth: 0 }}>
       <TextField fullWidth size="small" label={t('stockSearch')} value={q} onChange={e => { setQ(e.target.value); setPage(0); }} />
       <ErrorBanner error={stock.error} onRetry={() => { void stock.refetch(); }} />
-      {stock.isPending ? <Loading /> : !items.length ? <Empty icon="products" text={t('stockEmpty')} /> :
+      {stock.isPending ? <Loading /> : stock.error && !items.length ? null : !items.length ? <Empty icon="products" text={t('stockEmpty')} /> :
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'repeat(2,minmax(0,1fr))' }, gap: 1.5 }}>
           {items.map(v => <Box key={v.variantId} data-testid="stock-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, minWidth: 0 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{v.productName}</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[v.sku, v.size, v.color].filter(Boolean).join(' · ')}</Typography>
-                {!v.receivable && <Typography variant="body2" color="text.secondary">{t('archived')}</Typography>}
+                <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{[v.sku, v.size, v.color].filter(Boolean).join(' · ')}</Typography>
+                {!v.receivable && <Typography variant="body2" color="textSecondary">{t('archived')}</Typography>}
               </Box>
               <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
                 <Typography variant="h2" sx={{ color: v.available ? 'success.main' : 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>{v.available.toLocaleString('en-IN')}</Typography>
-                <Typography variant="body2" color="text.secondary">{t('availableStock')}</Typography>
+                <Typography variant="body2" color="textSecondary">{t('availableStock')}</Typography>
               </Box>
             </Stack>
           </Box>)}
@@ -73,8 +73,10 @@ function ReceiptEditor({ online, onClose }: { online: boolean; onClose(): void }
       onClose();
     },
   });
+  // A stray click or Escape must not throw away a typed bill; Cancel still does.
+  const started = !!supplier || !!invoiceNumber || lines.length > 0;
   const editLine = (idx: number, patch: Partial<DraftLine>) => setLines(ls => ls.map((l,i) => i===idx ? {...l,...patch} : l));
-  return <Dialog open fullScreen={narrow} fullWidth maxWidth="md" onClose={() => !confirm.isPending && onClose()}>
+  return <Dialog open fullScreen={narrow} fullWidth maxWidth="md" onClose={() => !confirm.isPending && !started && onClose()}>
     <DialogTitle>{t('newPurchase')}</DialogTitle>
     <DialogContent>
       <Box component="form" id="receipt-form" onSubmit={e => { e.preventDefault(); if (online && parsed.success && !confirm.isPending) confirm.mutate(); }}>
@@ -111,14 +113,14 @@ function ReceiptEditor({ online, onClose }: { online: boolean; onClose(): void }
               </Stack>
             </Stack>
           </Box>)}
-          {!parsed.success && <Typography variant="body2" color="text.secondary">{t('purchaseInvalid')}</Typography>}
+          {!parsed.success && <Typography variant="body2" color="textSecondary">{t('purchaseInvalid')}</Typography>}
         </Stack>
       </Box>
     </DialogContent>
     <DialogActions sx={{ px:2, py:1.5, borderTop:1, borderColor:'divider' }}>
       <Stack direction={{xs:'column',sm:'row'}} spacing={1.5} sx={{ width:'100%', alignItems:{xs:'stretch',sm:'center'} }}>
         <Stack direction="row" spacing={1} sx={{ flex:1, justifyContent:'space-between', alignItems:'center', minWidth:0 }}>
-          <Typography color="text.secondary">{t('purchaseTotal')}</Typography>
+          <Typography color="textSecondary">{t('purchaseTotal')}</Typography>
           <Typography variant="h2" data-testid="purchase-total" sx={{fontVariantNumeric:'tabular-nums',overflowWrap:'anywhere'}}>{formatRupees(total)}</Typography>
         </Stack>
         <Stack direction="row" spacing={1} sx={{justifyContent:'flex-end'}}>
@@ -139,7 +141,7 @@ function ReceiptDetail({ id, onClose }: { id: string; onClose(): void }) {
       <ErrorBanner error={q.error} onRetry={()=>{void q.refetch();}} />
       {q.isPending?<Loading />:r&&<>
         <Typography sx={{ fontWeight:700, overflowWrap:'anywhere' }}>{r.supplierName} · {r.invoiceNumber}</Typography>
-        <Typography color="text.secondary">{r.invoiceDate}</Typography>
+        <Typography color="textSecondary">{r.invoiceDate}</Typography>
         {r.lines.map(l=><Box key={l.id} sx={{ p:1.5, border:'1px solid',borderColor:'divider',borderRadius:2 }}>
           <Typography sx={{ fontWeight:650,overflowWrap:'anywhere' }}>{[l.productName,l.sku,l.size,l.color].filter(Boolean).join(' · ')}</Typography>
           <Typography variant="body2">{l.quantity} × {formatRupees(l.unitCostPaise)} = {formatRupees(l.totalPaise)}</Typography>
@@ -161,7 +163,7 @@ function PurchaseList({online}:{online:boolean}) {
       <Stack spacing={2}>
         <TextField fullWidth size="small" label={t('purchaseSearch')} value={q} onChange={e=>{setQ(e.target.value);setPage(0);}} />
         <ErrorBanner error={list.error} onRetry={()=>{void list.refetch();}} />
-        {list.isPending?<Loading/>:!(list.data?.items.length)?<Empty icon="list" text={t('purchaseEmpty')}/>:<Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',lg:'repeat(2,minmax(0,1fr))'},gap:1.5}}>
+        {list.isPending?<Loading/>:list.error&&!list.data?null:!(list.data?.items.length)?<Empty icon="list" text={t('purchaseEmpty')}/>:<Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',lg:'repeat(2,minmax(0,1fr))'},gap:1.5}}>
           {list.data.items.map((r:PurchaseSummary)=><Box key={r.id} data-testid="purchase-card" sx={{p:2,border:'1px solid',borderColor:'divider',borderRadius:2,minWidth:0}}>
             <Stack spacing={1}>
               <Stack direction="row" spacing={1} sx={{alignItems:'start'}}>

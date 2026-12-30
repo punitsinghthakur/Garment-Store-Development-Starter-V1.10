@@ -1,11 +1,23 @@
 # Project status
 
-Date: 2026-12-29
-Current milestone: **M03 second mobile trial (v0.3.0-alpha.2)**, from verified alpha.1. Direct supplier receipt, batch and inventory balance, balanced payable journal foundation (F08/F09/F19 partial); no release or completed M03 claim.
+Date: 2026-12-30
+Current milestone: **M03 in progress (v0.3.0-alpha.3, local branch `m03-purchase-stock`)**: PC review of the mobile trial done, waiting for owner review. Direct supplier receipt, batch and inventory balance, balanced payable journal foundation (F08/F09/F19 partial); no release or completed M03 claim.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
-## Current trial — M03/F08/F09/F19 (alpha.2)
+## PC review of the mobile trial (alpha.3, 2026-12-30)
+Branch `m03-purchase-stock`, on top of `mobile-trial/m03-purchase-stock` (88cfa9e). Local commit, not pushed; GitHub CI Not Run for it.
+- [x] Reviewed all alpha.1 and alpha.2 code. No problem found in permissions, dealer and cost privacy, atomic posting, or migrations 6 and 7.
+- [x] Fixed: retrying a dealer save after correcting the form silently dropped the correction (now refused with a message); a stray click or Escape discarded a typed receipt; secondary text colour was not applied in Dealers and Stock (MUI 9 needs `textSecondary`); squeezed Hindi Archived button; outdated dealer notice; double labels on dealer cards; empty message shown together with a load error.
+- [x] Fixed a race in the desktop test: in an upgraded shop it could count the pre-migration backup instead of the new one. The app had restored the right backup.
+- [x] `ui.mjs` now also visits Stock, Purchases and Dealers at every width in both languages.
+- [x] Results on the developer PC: verify 63 tests, lint, typecheck; e2e dealers, purchases, access (8), catalog (8), ui look (7) and widths (4) pass. After the last label fix, lint, typecheck, dealers and ui widths were rerun; the others were not.
+- [x] Upgrade: the real v0.2.0 program made a shop (database version 4), the packaged alpha.3 opened it with sign-in and data kept, a backup made before migration, and 14 desktop checks passed. First screen 10.7 s, 534 MB. It ran the unpacked programs in a temporary folder.
+- [x] Installer `artifacts/v0.3.0-alpha.3/GarmentStorePOC-Setup-0.3.0-alpha.3-x64.exe` (unsigned), SHA-256 `68213636a34f24e7cd55457456cda8189d91d90bd56ab21f9ff5d4a567374f79`.
+- [ ] Not Run: running the setup EXE itself (v0.2.0 is installed on this PC with the owner's trial shop), separate v0.2.0 to v0.2.1 upgrade run to completion, LAN pairing check on alpha.3, clean PC, 4 GB PC, Android, paper printer, USB scanner, camera.
+- Next, after owner review: rest of M03 — purchase orders with partial receipt (F07, T04), then discount, freight, bonus and GST split on receipts (F08, F22), dealer statement (F19).
+
+## Mobile trial — M03/F08/F09/F19 (alpha.2)
 - [x] Direct receipt code: existing active supplier and variant, accepted whole-piece quantity, final unit invoice cost, original invoice number/date, immutable purchase snapshots, batch provenance, atomic stock/balance/movement and balanced gross inventory/payable posting; search and permission-safe stock view.
 - [x] Retry with same request returns existing receipt; changed payload or duplicate normalized invoice per supplier is rejected. Conservative duplicate invoice restriction includes subsequent years until authorized review is implemented.
 - [x] UI: Stock navigation, Inventory and admin-only Purchase tabs, searchable inputs, receipt history/detail, responsive layout. No profit tab or dealer/cost in stock payload.

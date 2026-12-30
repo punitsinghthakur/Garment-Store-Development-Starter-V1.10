@@ -1,6 +1,6 @@
 # Garment Store Management — Development Starter V1.10
 
-The specification plus the desktop application, built milestone by milestone. **v0.2.1 (M02.1)** has shop setup, users and permissions, and products with sizes, colours, prices, barcodes and CSV import. Purchases, stock and billing are not there yet: use dummy data only.
+The specification plus the desktop application, built milestone by milestone. **v0.3.0-alpha.3 (part of M03)** has shop setup, users and permissions, products with sizes, colours, prices, barcodes and CSV import, dealers, direct purchase receipts and stock balances. Purchase orders, GST split, payments and billing are not there yet: use dummy data only.
 
 ## Start here
 1. Extract into a new project directory (or copy into the root of your intended empty Git repository; do not overwrite existing docs blindly).

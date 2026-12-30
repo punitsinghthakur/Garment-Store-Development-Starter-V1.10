@@ -23,6 +23,9 @@ Consolidated first persistent development package; code and hardware tests not s
 Earlier versions are historical chat decisions, not claimed to be existing saved releases. This baseline adds explicit conservative implementation decisions (read-only offline mobile mode, PIN grants, transaction and recovery rules) to make the project executable. Future revisions must preserve this document in history and record changes with user authorization.
 
 ## Application releases
+### v0.3.0-alpha.3 — 2026-12-30 — M03 PC review (local, unpublished)
+Review fixes for the mobile trial: corrected dealer details are no longer dropped when a save is retried, a typed receipt is not lost by a stray click or Escape, readable secondary text, Hindi layout and wording on the dealer page. Test fix for backups in upgraded shops. No database change after migration 7. Upgrade of a real v0.2.0 shop tested. Evidence: PROJECT_STATUS.md.
+
 ### v0.3.0-alpha.2 — 2026-12-29 — M03 second mobile trial (unpublished)
 Partial F08/F09/F19: direct accepted supplier receipt, variant stock/batch/movement and balanced purchase inventory/payable journal in one transaction; idempotency, duplicate invoice guard and immutable snapshots. Permission-safe stock view and admin-only purchase/history, bilingual UI; migration 7. Final code commit 8b052906537cd733a415ebdbf91462fe85ed82dc: CI 52576564065 passed all 7 jobs, 63 tests, lint and typecheck; purchase E2E incl. mobile-width draft/cancel passed; installer build 52576564107 passed. Seven screenshots retained in Actions artifact 18168461155; installer artifact 18166958515. Receipt confirmation total stays visible. Physical tests Not Run. No real accounting use; PO, tax split/ITC, discounts/freight/bonus, payments, other stock buckets and journal sources remain pending. Alpha.1 branch preserved.
 

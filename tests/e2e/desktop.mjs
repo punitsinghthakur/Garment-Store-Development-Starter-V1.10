@@ -80,8 +80,11 @@ try {
   ok('print fails, retry makes a PDF receipt, no second record');
 
   await settingsTab(page, 'Backups');
+  // An upgraded shop already lists the backup made before the migration: wait for the new one.
+  const older = (await api(page, 'GET', '/backups')).body.length;
+  await page.getByRole('button', { name: 'Restore' }).nth(older - 1).waitFor({ state: older ? 'visible' : 'detached' });
   await page.getByRole('button', { name: 'Back up now' }).click();
-  await page.getByRole('button', { name: 'Restore' }).first().waitFor();
+  await page.getByRole('button', { name: 'Restore' }).nth(older).waitFor();
   const [backup] = (await api(page, 'GET', '/backups')).body;
   await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'After backup', quantity: 1 });
   await nav(page, 'Technical test');
