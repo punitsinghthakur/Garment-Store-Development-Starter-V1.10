@@ -1,7 +1,13 @@
-# Builds the Windows installer on every push. Download it from the run's page, under Artifacts.
+# Builds the Windows installer for version batches, tags or manual runs. Download it from the run's page, under Artifacts.
 # It creates no release. While the repository is public, anyone signed in to GitHub can download the file.
 name: Windows installer
-on: push
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths:
+      - apps/desktop/package.json
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

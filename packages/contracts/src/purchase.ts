@@ -15,6 +15,16 @@ export const stockRuleSchema = z.object({
     .strict().refine(r => r.critical < r.minimum && r.minimum <= r.target).nullable(),
 }).strict();
 export type StockRule = z.infer<typeof stockRuleSchema>;
+export const bulkRulesSchema=z.object({
+  variants:z.array(z.object({id:z.string().uuid(),version:z.number().int().nonnegative()}).strict()).min(1).max(STOCK_PAGE_SIZE)
+    .refine(rows=>new Set(rows.map(r=>r.id)).size===rows.length),
+  limits:stockRuleSchema.shape.limits.unwrap(),
+}).strict();
+export const reminderTimeSchema=z.object({
+  time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), version:z.number().int().nonnegative(),
+}).strict();
+export const snoozeSchema=z.object({paused:z.boolean(),version:z.number().int().nonnegative()}).strict();
+export interface ReorderSuggestion {available:number; incoming:number; target:number; suggested:number}
 export interface StockItem {
   ruleVersion: number; minimum: number | null; critical: number | null; target: number | null;
   level: 'out' | 'critical' | 'low' | 'normal' | 'unset';
@@ -23,12 +33,13 @@ export interface StockItem {
 }
 export const alertQuerySchema = stockQuerySchema.pick({page:true}).extend({ closed: z.literal('1').optional() });
 export interface StockAlert {
+  snoozeUntil:string|null; snoozeVersion:number;
   id:number; productName:string; sku:string; size:string; color:string;
   openedAt:string; closedAt:string|null; quantity:number; minimum:number;
   level:'out'|'critical'|'low'|'closed';
 }
 export interface StockAlerts {
-  active:number; closed:number; reminders:number; day:string; timezone:string; items:StockAlert[];
+  time:string; scheduleVersion:number; active:number; closed:number; reminders:number; day:string; timezone:string; items:StockAlert[];
 }
 export interface StockPage { items: StockItem[]; total: number }
 export const purchaseLineSchema = z.object({

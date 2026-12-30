@@ -428,3 +428,79 @@ test('T07 startup catches up only the latest daily list and respects product arc
   next.store.db.exec('UPDATE products SET active=1');
   expect(await alerts()).toMatchObject({active:2,reminders:0,closed:2});
 });
+
+test('custom shop reminder time, 24-hour snooze, early resume and permissions',async()=>{
+  const b=await start(),{first}=await seed(b);
+  const db=b.store.db;
+  const user=db.prepare('SELECT id FROM users LIMIT 1').pluck().get() as string;
+  const read=(now=new Date())=>readStockAlerts(b.store,user,0,false,now);
+  const cashier=await addUser(b,'cashier');
+  const path='/stock-alerts/time', schedule={time:'11:45',version:0};
+  expect((await cashier.as('PUT',path,schedule)).status).toBe(403);
+  expect((await b.desktop('PUT',path,{...schedule,time:'24:00'})).status).toBe(400);
+  for(let i=0;i<2;i++) expect((await b.desktop('PUT',path,schedule)).body).toEqual({version:1});
+  expect((await b.desktop('PUT',path,{...schedule,time:'12:30'})).status).toBe(409);
+  expect(read()).toMatchObject({time:'11:45',scheduleVersion:1});
+  await b.desktop('PUT','/inventory/'+first.id+'/rule',{version:0,limits:{minimum:5,critical:1,target:12}});
+  const id=read().items[0].id, snooze='/stock-alerts/'+id+'/snooze';
+  const pause={paused:true,version:0};
+  expect((await cashier.as('PUT',snooze,pause)).status).toBe(403);
+  await b.desktop('PUT',snooze,pause);
+  const until=read().items[0].snoozeUntil!;
+  expect(Date.parse(until)-Date.now()).toBeGreaterThan(86_300_000);
+  await b.desktop('PUT',snooze,pause);
+  expect(read().items[0]).toMatchObject({snoozeUntil:until,snoozeVersion:1});
+  expect(read(new Date(until)).items[0].snoozeUntil).toBeNull();
+  runStockReminders(b.store);
+  expect(read()).toMatchObject({active:1,reminders:0});
+  expect((await b.desktop('PUT',snooze,{paused:false,version:0})).status).toBe(409);
+  expect((await b.desktop('PUT',snooze,{paused:false,version:1})).status).toBe(200);
+  expect(read().items[0].snoozeUntil).toBeNull();
+  db.prepare('UPDATE stock_alerts SET opened_at=?').run('2031-05-01T02:00:00.000Z');
+  for(const [time,count] of [['06:14:59',0],['06:15:00',1]] as const) {
+    const now=new Date('2031-05-01T'+time+'Z');
+    runStockReminders(b.store,now);
+    expect(read(now).reminders).toBe(count);
+  }
+  await b.desktop('PUT','/inventory/'+first.id+'/rule',{version:1,limits:null});
+  expect((await b.desktop('PUT',snooze,{paused:true,version:2})).status).toBe(409);
+});
+
+test('bulk limits reject duplicate variants, rollback as a unit and replay safely',async()=>{
+  const b=await start(),{first,second}=await seed(b);
+  const path='/inventory/rules', limits={minimum:10,critical:3,target:20};
+  const variants=[first,second].map(v=>({id:v.id,version:0}));
+  const save=(rows:typeof variants)=>b.desktop('PUT',path,{limits,variants:rows});
+  const cashier=await addUser(b,'cashier');
+  expect((await cashier.as('PUT',path,{limits,variants})).status).toBe(403);
+  expect((await save([variants[0],variants[0]])).status).toBe(400);
+  expect((await save([variants[0],{...variants[1],version:1}])).status).toBe(409);
+  expect((await b.desktop('GET','/stock-alerts')).body.active).toBe(0);
+  for(let i=0;i<2;i++) expect((await save(variants)).body).toEqual({count:2});
+  expect(b.store.db.prepare('SELECT count(*) FROM stock_rules').pluck().get()).toBe(2);
+  expect((await b.desktop('GET','/stock-alerts')).body.active).toBe(2);
+});
+
+test('reorder deducts outstanding sent and confirmed pieces once and excludes drafts and cancellations',async()=>{
+  const b=await start(),{receipt,first}=await seed(b);
+  const path='/inventory/'+first.id+'/reorder';
+  const get=async()=>(await b.desktop('GET',path)).body;
+  expect((await b.desktop('GET',path)).status).toBe(409);
+  await b.desktop('PUT','/inventory/'+first.id+'/rule',{version:0,limits:{minimum:10,critical:3,target:20}});
+  const manager=await addUser(b,'manager');
+  expect((await manager.as('GET',path)).status).toBe(403);
+  const create=async(requestId:string)=>(await b.desktop('POST','/purchase-orders',{...receipt,requestId,dueDate:'2031-05-01',lines:[receipt.lines[0]]})).body.id;
+  const id=await create('reorder-first');
+  const update=(key:string,state:string)=>b.desktop('PUT','/purchase-orders/'+key,{state});
+  expect(await get()).toEqual({target:20,available:0,incoming:0,suggested:20});
+  await update(id,'sent');
+  expect((await get()).suggested).toBe(10);
+  await update(id,'confirmed');
+  await b.desktop('POST','/purchases',{...receipt,orderId:id,lines:[{...receipt.lines[0],quantity:4}]});
+  expect(await get()).toEqual({target:20,available:4,incoming:6,suggested:10});
+  const other=await create('reorder-second');
+  await update(other,'sent');
+  expect((await get()).suggested).toBe(0);
+  await update(other,'cancelled');
+  expect((await get()).suggested).toBe(10);
+});

@@ -1,9 +1,13 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M04 in progress (v0.4.0-alpha.2, local branch `m04-stock-alerts`)**. Next gate is owner review of in-app stock alerts on the test PC.
+Current milestone: **M04 in progress (v0.4.0-alpha.3, local branch `m04-stock-alerts`)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Stock controls and reorder drafts (v0.4.0-alpha.3, 2026-12-30)
+- [x] Migration 17 and F10/F24 API checkpoint. Node 24 `scripts/verify.mjs test tests/integration/purchases.test.ts` passed 17/17, including permissions, clock boundaries, snooze and resume, stale writes, atomic bulk rules and expected receipts. No installer for this checkpoint.
+- [ ] UI and grouped installer validation pending.
 
 ## Stock alerts and daily summaries (v0.4.0-alpha.2, 2026-12-30)
 - [x] Owner requested continuing from alpha.1. F10/F24 migration 16 opens one alert per active variant below its configured minimum. A variant override takes precedence over the product minimum. An unconfigured zero still shows out of stock in Inventory without generating an alert. Balance, product, variant and rule writes update alerts in their own transaction. A closed alert keeps its original quantity and minimum. Another shortage creates a new alert.

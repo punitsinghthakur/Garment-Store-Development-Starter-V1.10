@@ -1,4 +1,4 @@
-import { runStockReminders, readStockAlerts } from './stock-alerts';
+import { changeReminder, runStockReminders, readStockAlerts } from './stock-alerts';
 import 'reflect-metadata';
 import {
   BadRequestException,
@@ -39,7 +39,7 @@ import {
   isAdministrator,
   supplierQuerySchema,
   payInvoiceSchema, linkInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
-  alertQuerySchema, stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
+  bulkRulesSchema, reminderTimeSchema, snoozeSchema, alertQuerySchema, stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
   createSupplierSchema,
   updateSupplierSchema,
   addBarcodeSchema,
@@ -207,6 +207,24 @@ class ApiController {
   @Allow('device') @Needs('stock.view','stock.manage') @Get('inventory')
   inventory(@Query(new Zod(inventoryQuerySchema)) q: z.infer<typeof inventoryQuerySchema>, @Req() req: Req) {
     return this.purchases.stock(q, req.user.id);
+  }
+  @Allow('device') @Needs('stock.manage') @Put('stock-alerts/time')
+  reminderTime(@Body(new Zod(reminderTimeSchema)) b:z.infer<typeof reminderTimeSchema>, @Req() req:Req) {
+    return changeReminder(this.store,this.purchases.storeId(req.user.id),req.actor,b.version,{time:b.time});
+  }
+  @Allow('device') @Needs('stock.manage') @Put('stock-alerts/:id/snooze')
+  snooze(@Param('id',ParseIntPipe) id:number,@Body(new Zod(snoozeSchema)) b:z.infer<typeof snoozeSchema>,@Req() req:Req) {
+    return changeReminder(this.store,this.purchases.storeId(req.user.id),req.actor,b.version,{alertId:id,paused:b.paused});
+  }
+  @Allow('device') @Needs('stock.manage') @Put('inventory/rules')
+  setRules(@Body(new Zod(bulkRulesSchema)) b:z.infer<typeof bulkRulesSchema>, @Req() req:Req) {
+    return this.purchases.setRules(b,req.user.id,req.actor);
+  }
+  @Allow('device') @Needs('purchases.manage') @Get('inventory/:id/reorder')
+  reorder(@Param('id') id:string,@Req() req:Req) {
+    this.purchaseAdmin(req);
+    if (!this.viewer(req).can('stock.view') && !this.viewer(req).can('stock.manage')) throw new ForbiddenException();
+    return this.purchases.reorder(id,req.user.id);
   }
   @Allow('device') @Needs('stock.manage') @Put('inventory/:id/rule')
   setRule(@Param('id') id:string, @Body(new Zod(stockRuleSchema)) input:z.infer<typeof stockRuleSchema>, @Req() req:Req) {

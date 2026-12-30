@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { decode } from 'jpeg-js';
-import { INVOICE_PHOTO_PREFIX, type InvoicePhoto, STOCK_PAGE_SIZE, invoiceLineTotal, type PayInvoice, type DealerLedger, type NewOrder, type OrderAction, type OrderPage, type PurchaseOrder, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockRule, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
+import { INVOICE_PHOTO_PREFIX, type InvoicePhoto, STOCK_PAGE_SIZE, invoiceLineTotal, type PayInvoice, type DealerLedger, type NewOrder, type OrderAction, type OrderPage, type PurchaseOrder, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockRule, type ReorderSuggestion, type bulkRulesSchema, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
 import type { z } from 'zod';
 import type { Store } from './store';
 
@@ -42,14 +42,25 @@ function validatedPhoto(data:string) {
 export class PurchaseService {
   constructor(private readonly store: Store) {}
   private get db() { return this.store.db; }
-  private storeId(userId: string): string {
+  storeId(userId: string): string {
     const id = this.db.prepare('SELECT store_id FROM users WHERE id=? AND active=1').pluck().get(userId);
     if (typeof id !== 'string') throw new ForbiddenException();
     return id;
   }
   setRule(id:string, input:StockRule, userId:string, actor:string) {
     const storeId=this.storeId(userId);
-    const result=this.db.transaction(()=>{
+    const result=this.db.transaction(()=>this.writeRule(storeId,id,input,actor))();
+    if (result.changed) this.store.bump();
+    return {version:result.version};
+  }
+  setRules(input:z.infer<typeof bulkRulesSchema>,userId:string,actor:string) {
+    const storeId=this.storeId(userId);
+    const saved=this.db.transaction(()=>input.variants.map(({id,version})=>
+      this.writeRule(storeId,id,{version,limits:input.limits},actor)))();
+    if(saved.some(s=>s.changed)) this.store.bump();
+    return {count:saved.length};
+  }
+  private writeRule(storeId:string,id:string,input:StockRule,actor:string) {
       const variant=this.db.prepare(variantSelect+' WHERE v.id=?').get(storeId,id) as VariantRow|undefined;
       if (!variant?.receivable) throw new NotFoundException('Active variant required');
       const previous=this.db.prepare('SELECT version,minimum,critical,target FROM stock_rules WHERE store_id=? AND variant_id=? ORDER BY version DESC LIMIT 1')
@@ -63,9 +74,22 @@ export class PurchaseService {
         .run(storeId,id,version+1,minimum,critical,target,actor,new Date().toISOString());
       this.store.audit(actor,'stock.rule',id);
       return {version:version+1,changed:true};
-    })();
-    if (result.changed) this.store.bump();
-    return {version:result.version};
+  }
+  reorder(id:string,userId:string):ReorderSuggestion {
+    const storeId=this.storeId(userId);
+    const rule=this.db.prepare(`SELECT r.target,coalesce(b.available_quantity,0) AS available FROM stock_rules r
+      JOIN variants v ON v.id=r.variant_id JOIN products p ON p.id=v.product_id
+      LEFT JOIN inventory_balances b ON b.store_id=r.store_id AND b.variant_id=r.variant_id
+      WHERE r.store_id=? AND r.variant_id=? AND v.active=1 AND p.active=1 ORDER BY r.version DESC LIMIT 1`)
+      .get(storeId,id) as {target:number|null;available:number}|undefined;
+    if(!rule?.target) throw new ConflictException('Set an active variant target first');
+    // A sent order is already with the supplier. Unsent drafts are not expected receipts.
+    const incoming=this.db.prepare(`SELECT coalesce(sum(max(0,i.quantity-
+      (SELECT coalesce(sum(x.quantity),0) FROM purchases p JOIN purchase_items x ON x.purchase_id=p.id
+       WHERE p.order_id=o.id AND x.variant_id=i.variant_id))),0)
+      FROM order_items i JOIN purchase_orders o ON i.order_id=o.id
+      WHERE o.store_id=? AND i.variant_id=? AND o.state IN ('sent','confirmed')`).pluck().get(storeId,id) as number;
+    return {target:rule.target,available:rule.available,incoming,suggested:Math.max(0,rule.target-rule.available-incoming)};
   }
   stock(q: Query & {attention?:'1'}, userId: string): StockPage {
     const storeId = this.storeId(userId);

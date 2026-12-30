@@ -1,5 +1,9 @@
 # Documentation and application changelog
 
+## 2026-12-30 — v0.4.0-alpha.3 (branch build, unreleased)
+- F10/F24 migration 17. Added a daily reminder time, 24-hour snooze, atomic bulk stock limits and suggested quantities for reorder drafts.
+- Group related features into one alpha. Keep automated CI on pushes and pull requests. Build Windows installers on desktop version batches, version tags or manual request.
+
 ## 2026-12-30 — v0.4.0-alpha.2 (branch build, unreleased)
 - GitHub CI 52769338714 and Windows installer 52769338667 passed on 7c4176c.
 - F10/F24 migration 16. Home and Stock show alerts when an active variant falls below its configured minimum. Replenishment to the minimum closes the alert. Stock retains resolved history. Variants without a minimum can still show out of stock in Inventory.

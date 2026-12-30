@@ -475,4 +475,12 @@ CREATE TRIGGER stock_rules_no_update BEFORE UPDATE ON stock_rules BEGIN SELECT R
 CREATE TRIGGER stock_rules_no_delete BEFORE DELETE ON stock_rules BEGIN SELECT RAISE(ABORT,'immutable rule'); END;`,
   },
   { version: 16, name: 'stock-alerts', sql: stockAlertMigration },
+  {
+    version:17, name:'stock-reminder-controls',
+    sql:`ALTER TABLE stores ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '09:00';
+ALTER TABLE stores ADD COLUMN reminder_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE stock_alerts ADD COLUMN snooze_until TEXT;
+ALTER TABLE stock_alerts ADD COLUMN snooze_version INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX reorder_variant ON order_items(variant_id,order_id);`,
+  },
 ];
