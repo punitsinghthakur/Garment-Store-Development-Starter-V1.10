@@ -28,7 +28,13 @@ export async function open(t) {
   await page.getByLabel(/^(Full name|पूरा नाम|User name|यूज़र नाम)/).first().waitFor({ timeout: 60_000 });
   const ms = Math.round(performance.now() - started);
   const english = page.getByRole('button', { name: 'English' });
-  if (await english.count()) await english.click();
+  const englishForm = page.getByLabel(/^(Full name|User name)/).first();
+  // The translated form may mount before the language button is available.
+  await english.or(englishForm).first().waitFor();
+  if (!await englishForm.isVisible()) {
+    await english.click();
+    await englishForm.waitFor();
+  }
   return { app, page, ms };
 }
 export async function setup(page) {

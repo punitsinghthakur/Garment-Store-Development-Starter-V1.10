@@ -1,18 +1,30 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M03 in progress (v0.3.0-alpha.7, local branch `m03-purchase-stock`)**. Owner requested continuing after the alpha.6 CI run. Next gate is owner PC review of invoice photos and rejected pieces.
+Current milestone: **M03 in progress (v0.3.0-alpha.8, local branch `m03-purchase-stock`)**. Owner requested continuing after alpha.7. Next gate is owner review of rejected deliveries on the test PC.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
+## Fully rejected deliveries and variants (alpha.8, 2026-12-30)
+- [x] F08 migration 13 adds an immutable refusal record and variant snapshots. Rejected deliveries appear alongside receipts in Stock → Purchases. A refusal has no inventory, batch, payable or payment. Rejected pieces remain pending against an order. This is for goods refused at delivery. Already accepted goods belong to F17.
+- [x] Select Reject this item in full per variant and enter quantity and reason. Rejecting every item switches the form to a delivery reference and date. Use a distinct reference for the refusal and an original invoice number on replacement. Duplicate references for the same dealer are blocked. No edit, payment or automatic cancellation of the outstanding order.
+- [x] Local Node 24 verify passed 76/76 tests in 10 files, lint and typecheck. Tests cover replay, invalid financial inputs, photo retrieval, payment refusal, a mixed delivery and replacement against an order. Electron purchases E2E passed refusal of 100, then replacement 70 + 30. Receipt details show a single currency symbol.
+- [x] Screenshots from the synthetic shop show the [refusal form](screenshots/v0.3.0-alpha.8/reject-delivery-phone.png), [zero-value refusal](screenshots/v0.3.0-alpha.8/rejected-details-phone.png) and [mixed receipt](screenshots/v0.3.0-alpha.8/receipt-rejection.png).
+- [x] UI (9) and dealers passed. Catalog initially timed out waiting for the English field while setup was in Hindi. Updated the test helper to wait for the language control or English form, then verify the switch. Catalog (8), access (9) and lint passed on retry.
+- [x] Unpacked alpha.7 → alpha.8 passed 14 desktop checks and pre-migration backup. Unsigned `artifacts/v0.3.0-alpha.8/GarmentStorePOC-Setup-0.3.0-alpha.8-x64.exe` SHA-256 verified `52fc426e59e302340b6460cda945e2600e26451d0fd3476b5ca04362f7d2ec95`.
+- [x] Verified test shop backup and installed on the authorized PC. Existing login screen opened, schema 13 integrity and foreign keys passed, 10 products, one receipt, one dealer and one user retained. Installed EXE passed purchases E2E again with a temporary synthetic shop.
+- [ ] Not Run on alpha.8: GitHub CI, LAN pairing, physical Android, scanner, camera, paper printer, clean or 4 GB PC, accountant review.
+- [ ] Owner PC review before continuing. Check delivery outcomes, rejection reason, remaining order quantity and dealer balance. Multiple attachments, separate invoicing, advances and reversals remain outside this trial.
+
 ## Invoice photos and rejected pieces (alpha.7, 2026-12-30)
+- [x] GitHub CI 52727984977 and installer 52727985078 passed for 7ae198a, verified on 2026-12-30.
 - [x] F08 migration 12. Stock → Purchases → New receipt or Orders → Receive goods. One optional JPEG or PNG (up to 12 MiB) is converted to JPEG at up to 2,000 px, decoded and validated by the backend and stored with a checksum in SQLite. Only purchase administrators with cost access can fetch it. Keep original invoices separately.
 - [x] Record rejected quantity and reason alongside a positive accepted quantity. Rejected pieces add no inventory or payable and do not count toward fulfilment. On an order the accepted and rejected quantities together must fit within the remaining ordered quantity for this delivery.
 - [x] Local Node 24 typecheck and 75/75 tests passed. Includes invalid photo rejection, permissions, receipt replay, rollback, restoration, and 100 ordered → 70 accepted + 5 rejected → 30 still outstanding. Lint initially flagged a missing Buffer import in purchases.mjs and passed after correction.
 - [x] Electron purchases, UI (9), dealers, catalog (8) and access (9) passed. Reviewed synthetic [photo viewer](screenshots/v0.3.0-alpha.7/invoice-photo.png), [phone preview](screenshots/v0.3.0-alpha.7/invoice-photo-phone.png) and [receipt](screenshots/v0.3.0-alpha.7/receipt-rejection.png). Receipt detail still repeats the ₹ symbol on some optional charge labels.
 - [x] Local Windows upgrade.mjs alpha.6 → alpha.7 passed 14 desktop checks, prior login and records, and pre-migration backup. Unsigned `artifacts/v0.3.0-alpha.7/GarmentStorePOC-Setup-0.3.0-alpha.7-x64.exe` SHA-256 verified `a239b6f8efa6644a220270cd355025c9d1da0167cac940f7f5e3f8ceffedafcc`.
 - [x] Installed on the authorized test PC after a verified backup. Existing sign-in screen opened. Database version 12 passed integrity and foreign key checks with 10 products, one receipt, one supplier and one user. Installed EXE purchase suite passed again with a temporary synthetic shop after the Buffer import fix.
-- [ ] Not Run: GitHub CI for alpha.7, LAN pairing on alpha.7, physical Android, paper printer, scanner, camera, clean and 4 GB PCs, accountant review.
+- [ ] Not Run: LAN pairing on alpha.7, physical Android, paper printer, scanner, camera, clean and 4 GB PCs, accountant review.
 - [ ] Owner PC review. Verify a photo stays readable and rejected pieces remain pending. Fully rejected deliveries, rejection-only lines, PDFs, multiple attachments and post-confirmation edits are not supported. Other M03 work remains open.
 
 ## Windows repair (V1.12, F34/T31, 2026-12-30)

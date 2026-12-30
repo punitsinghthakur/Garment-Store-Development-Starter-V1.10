@@ -1,6 +1,12 @@
 # Documentation and application changelog
 
-## 2026-12-30 — v0.3.0-alpha.7 (local, unpublished)
+## 2026-12-30 — v0.3.0-alpha.8 (local, unpublished)
+- M03/F08, migration 13. A delivery can have fully rejected variants or be refused in full. Rejection records keep the dealer, reference, date, order link, variant snapshots, reasons and optional photo. Only accepted items post to inventory and supplier accounts.
+- The purchase history distinguishes partial and full rejection. Use a distinct delivery reference for a full rejection, then the actual supplier invoice on replacement. Each reference must be unique per dealer.
+- Fixed repeated rupee symbols in receipt details.
+
+## 2026-12-30 — v0.3.0-alpha.7 (branch build, unreleased)
+- GitHub CI 52727984977 and Windows installer 52727985078 succeeded for 7ae198a.
 - M03/F08, migration 12. A new direct or order-linked receipt can include one optional invoice photo and rejected quantities with reasons on lines with accepted stock. Rejected pieces remain outstanding and do not enter stock or the payable.
 - Select a JPEG or PNG up to 12 MiB. The app saves a compressed JPEG copy up to 2,000 pixels on the longest side in the shop database. Keep the original invoice separately. No PDF, multi-page or post-confirmation edit support in this trial.
 - Purchase administrators with cost access can open the photo on demand. Attachment and view events are audited. Approved receipts, photos and rejection details are immutable.

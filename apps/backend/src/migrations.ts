@@ -387,4 +387,37 @@ CREATE TABLE purchase_rejections (
 CREATE TRIGGER rejection_no_update BEFORE UPDATE ON purchase_rejections BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;
 CREATE TRIGGER rejection_no_delete BEFORE DELETE ON purchase_rejections BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;`,
   },
+  {
+    version: 13,
+    name: 'rejected-deliveries',
+    sql: `CREATE TABLE rejected_deliveries (
+  id TEXT PRIMARY KEY, store_id TEXT NOT NULL REFERENCES stores(id),
+  supplier_id TEXT NOT NULL REFERENCES suppliers(id), supplier_name TEXT NOT NULL,
+  request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+  invoice_number TEXT NOT NULL, invoice_key TEXT NOT NULL, invoice_date TEXT NOT NULL,
+  received_at TEXT NOT NULL, actor TEXT NOT NULL, order_id TEXT REFERENCES purchase_orders(id),
+  photo BLOB CHECK(length(photo) BETWEEN 1 AND 1125000), sha256 TEXT,
+  CHECK((photo IS NULL AND sha256 IS NULL) OR (photo IS NOT NULL AND sha256 IS NOT NULL AND length(sha256)=64)),
+  UNIQUE(store_id,request_id), UNIQUE(store_id,supplier_id,invoice_key)
+) STRICT;
+CREATE TABLE rejected_variants (
+  id TEXT PRIMARY KEY, purchase_id TEXT REFERENCES purchases(id), rejected_id TEXT REFERENCES rejected_deliveries(id),
+  variant_id TEXT NOT NULL REFERENCES variants(id), product_name TEXT NOT NULL, sku TEXT NOT NULL,
+  size TEXT NOT NULL, color TEXT NOT NULL, hsn TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 100000),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 240),
+  CHECK((purchase_id IS NULL) != (rejected_id IS NULL)),
+  UNIQUE(purchase_id,variant_id), UNIQUE(rejected_id,variant_id)
+) STRICT;
+CREATE VIEW delivery_history AS
+  SELECT id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,invoice_key,invoice_date,
+    received_at,order_id,total_paise,quantity FROM purchases
+  UNION ALL
+  SELECT id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,invoice_key,invoice_date,
+    received_at,order_id,0,0 FROM rejected_deliveries;
+CREATE TRIGGER rejected_delivery_no_update BEFORE UPDATE ON rejected_deliveries BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;
+CREATE TRIGGER rejected_delivery_no_delete BEFORE DELETE ON rejected_deliveries BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;
+CREATE TRIGGER rejected_variant_no_update BEFORE UPDATE ON rejected_variants BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;
+CREATE TRIGGER rejected_variant_no_delete BEFORE DELETE ON rejected_variants BEGIN SELECT RAISE(ABORT,'immutable rejection'); END;`,
+  },
 ];

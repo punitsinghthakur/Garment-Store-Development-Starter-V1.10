@@ -17,7 +17,11 @@ const purchaseSelect = `SELECT id, supplier_id AS supplierId, supplier_name AS s
   (SELECT coalesce(sum(j.debit_paise),0) FROM supplier_payments m
     JOIN journal_entries e ON e.source_type='supplier_payment' AND e.source_id=m.id AND e.store_id=m.store_id
     JOIN journal_lines j ON j.entry_id=e.id AND j.account='supplier_payable' WHERE m.purchase_id=purchases.id) AS paidPaise,
-  (SELECT number FROM purchase_orders WHERE id=purchases.order_id) AS orderNumber FROM purchases`;
+  (SELECT coalesce(sum(r.quantity),0) FROM purchase_rejections r JOIN purchase_items i ON i.id=r.item_id
+    WHERE i.purchase_id=purchases.id) +
+  (SELECT coalesce(sum(v.quantity),0) FROM rejected_variants v WHERE v.purchase_id=purchases.id OR v.rejected_id=purchases.id)
+    AS rejectedQuantity,
+  (SELECT number FROM purchase_orders WHERE id=purchases.order_id) AS orderNumber FROM delivery_history AS purchases`;
 const indiaDate = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 const checksum = (bytes:Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -58,7 +62,7 @@ export class PurchaseService {
     const where = " WHERE store_id=? AND (?='' OR instr(lower(invoice_number),lower(?))>0 OR instr(lower(supplier_name),lower(?))>0)";
     const params = [this.storeId(userId), q.q, q.q, q.q];
     return {
-      total: this.db.prepare('SELECT count(*) FROM purchases' + where).pluck().get(...params) as number,
+      total: this.db.prepare('SELECT count(*) FROM delivery_history' + where).pluck().get(...params) as number,
       items: this.db.prepare(purchaseSelect + where + ' ORDER BY received_at DESC,id LIMIT ? OFFSET ?')
         .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as PurchaseSummary[],
     };
@@ -73,12 +77,21 @@ export class PurchaseService {
     const rejected=this.db.prepare(`SELECT r.item_id AS itemId,r.quantity,r.reason FROM purchase_rejections r
       JOIN purchase_items i ON i.id=r.item_id WHERE i.purchase_id=?`).all(id) as {itemId:string;quantity:number;reason:string}[];
     const byId=new Map(rejected.map(r=>[r.itemId,{quantity:r.quantity,reason:r.reason}]));
-    const hasInvoicePhoto=!!this.db.prepare('SELECT 1 FROM purchase_photos WHERE purchase_id=?').get(id);
-    return { ...purchase,hasInvoicePhoto,lines:lines.map(l=>({...l,rejection:byId.get(l.id)})) };
+    const refused=this.db.prepare(`SELECT id,variant_id AS variantId,product_name AS productName,sku,size,color,hsn,quantity,reason
+      FROM rejected_variants WHERE purchase_id=? OR rejected_id=? ORDER BY rowid`).all(id,id) as
+      (Pick<PurchaseLine,'id'|'variantId'|'productName'|'sku'|'size'|'color'|'hsn'> & {quantity:number;reason:string})[];
+    const hasInvoicePhoto=!!this.db.prepare(`SELECT 1 FROM purchase_photos WHERE purchase_id=?
+      UNION ALL SELECT 1 FROM rejected_deliveries WHERE id=? AND photo IS NOT NULL`).get(id,id);
+    return { ...purchase,hasInvoicePhoto,lines:[
+      ...lines.map(l=>({...l,rejection:byId.get(l.id)})),
+      ...refused.map(({quantity,reason,...item})=>({...item,quantity:0,unitCostPaise:0,totalPaise:0,batchId:null,rejection:{quantity,reason}})),
+    ] };
   }
   photo(id:string,userId:string,actor:string):InvoicePhoto {
     const row=this.db.prepare(`SELECT f.content,f.sha256 FROM purchase_photos f
-      JOIN purchases p ON p.id=f.purchase_id WHERE p.id=? AND p.store_id=?`).get(id,this.storeId(userId)) as
+      JOIN purchases p ON p.id=f.purchase_id WHERE p.id=? AND p.store_id=?
+      UNION ALL SELECT photo,sha256 FROM rejected_deliveries WHERE id=? AND store_id=? AND photo IS NOT NULL`)
+      .get(id,this.storeId(userId),id,this.storeId(userId)) as
       {content:Buffer;sha256:string}|undefined;
     if (!row) throw new NotFoundException('Invoice photo not found');
     if (checksum(row.content)!==row.sha256) throw new ConflictException('Invalid invoice photo');
@@ -204,7 +217,7 @@ export class PurchaseService {
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     let created = false;
     const id = this.db.transaction(() => {
-      const existing = this.db.prepare('SELECT id,request_hash FROM purchases WHERE store_id=? AND request_id=?').get(storeId,input.requestId) as { id: string; request_hash: string } | undefined;
+      const existing = this.db.prepare('SELECT id,request_hash FROM delivery_history WHERE store_id=? AND request_id=?').get(storeId,input.requestId) as { id: string; request_hash: string } | undefined;
       if (existing) {
         if (existing.request_hash !== digest) throw new ConflictException('Request already confirmed with different details; open purchase history');
         return existing.id;
@@ -223,19 +236,27 @@ export class PurchaseService {
       const supplier = this.db.prepare('SELECT name FROM suppliers WHERE id=? AND store_id=? AND active=1').pluck().get(input.supplierId,storeId);
       if (typeof supplier !== 'string') throw new BadRequestException('Choose an active dealer');
       const invoiceKey = input.invoiceNumber.normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
-      if (this.db.prepare('SELECT 1 FROM purchases WHERE store_id=? AND supplier_id=? AND invoice_key=?').get(storeId,input.supplierId,invoiceKey))
+      if (this.db.prepare('SELECT 1 FROM delivery_history WHERE store_id=? AND supplier_id=? AND invoice_key=?').get(storeId,input.supplierId,invoiceKey))
         throw new ConflictException('This supplier invoice was already received');
       const photo=input.invoicePhoto ? validatedPhoto(input.invoicePhoto) : undefined;
       const total = input.lines.reduce((n,l)=>n + invoiceLineTotal(l),0);
       const quantity = input.lines.reduce((n,l)=>n+l.quantity+(l.bonus ?? 0),0);
       const at = new Date().toISOString(), purchase = randomUUID();
-      this.db.prepare(`INSERT INTO purchases(id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,invoice_key,invoice_date,received_at,actor,total_paise,quantity,order_id)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(purchase,storeId,input.supplierId,supplier,input.requestId,digest,input.invoiceNumber,invoiceKey,input.invoiceDate,at,actor,total,quantity,input.orderId ?? null);
-      if (photo) {
-        this.db.prepare("INSERT INTO purchase_photos VALUES(?,'image/jpeg',?,?,?,?)")
+      const header=[purchase,storeId,input.supplierId,supplier,input.requestId,digest,input.invoiceNumber,invoiceKey,
+        input.invoiceDate,at,actor,input.orderId ?? null];
+      if (quantity===0) {
+        // A refusal is evidence of delivery, never a financial purchase.
+        this.db.prepare(`INSERT INTO rejected_deliveries(id,store_id,supplier_id,supplier_name,request_id,request_hash,
+          invoice_number,invoice_key,invoice_date,received_at,actor,order_id,photo,sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(...header,photo ?? null,photo ? checksum(photo) : null);
+      } else {
+        this.db.prepare(`INSERT INTO purchases(id,store_id,supplier_id,supplier_name,request_id,request_hash,invoice_number,
+          invoice_key,invoice_date,received_at,actor,order_id,total_paise,quantity) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(...header,total,quantity);
+        if (photo) this.db.prepare("INSERT INTO purchase_photos VALUES(?,'image/jpeg',?,?,?,?)")
           .run(purchase,photo,checksum(photo),at,actor);
-        this.store.audit(actor,'purchase.photo.attach',purchase);
       }
+      if (photo) this.store.audit(actor,'purchase.photo.attach',purchase);
       for (const line of input.lines) {
         const v = this.db.prepare(variantSelect + ' WHERE v.id=?').get(storeId,line.variantId) as VariantRow | undefined;
         if (!v?.receivable) throw new BadRequestException('Choose an active product variant');
@@ -243,6 +264,14 @@ export class PurchaseService {
         if (v.available + received > 1_000_000_000) throw new BadRequestException('Stock exceeds supported quantity');
         const item = randomUUID(), batch = randomUUID();
         const hsn=this.db.prepare('SELECT p.hsn FROM products p JOIN variants v ON v.product_id=p.id WHERE v.id=?').pluck().get(v.variantId);
+        if (line.quantity===0) {
+          if (!line.rejection) throw new BadRequestException('Rejected quantity and reason required');
+          this.db.prepare('INSERT INTO rejected_variants VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+            .run(item,quantity ? purchase : null,quantity ? null : purchase,v.variantId,v.productName,v.sku,v.size,v.color,
+              hsn,line.rejection.quantity,line.rejection.reason);
+          this.store.audit(actor,'purchase.reject',item);
+          continue;
+        }
         this.db.prepare('INSERT INTO purchase_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
           .run(item,purchase,v.variantId,v.productName,v.sku,v.size,v.color,line.quantity,line.unitCostPaise,line.quantity*line.unitCostPaise,
             line.bonus ?? 0,line.discount ?? 0,line.freight ?? 0,line.cgst ?? 0,line.sgst ?? 0,line.igst ?? 0,hsn);
@@ -255,6 +284,11 @@ export class PurchaseService {
           ON CONFLICT(store_id,variant_id) DO UPDATE SET available_quantity=available_quantity+excluded.available_quantity`).run(storeId,v.variantId,received);
         this.db.prepare(`INSERT INTO stock_movements(store_id,variant_id,batch_id,source_type,source_id,bucket,quantity,at,actor)
           VALUES(?,?,?,'purchase',?,'available',?,?,?)`).run(storeId,v.variantId,batch,item,received,at,actor);
+      }
+      if (!quantity) {
+        this.store.audit(actor,'delivery.reject',purchase);
+        created=true;
+        return purchase;
       }
       const entry = randomUUID();
       this.db.prepare("INSERT INTO journal_entries VALUES(?,?,'purchase',?,?,?)").run(entry,storeId,purchase,at,actor);

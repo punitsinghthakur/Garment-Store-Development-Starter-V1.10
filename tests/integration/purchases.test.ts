@@ -226,3 +226,39 @@ test('invoice photo is verified, immutable, private, deduplicated and restored w
   const reopened=await start(dir);
   expect((await reopened.desktop('GET',path)).body.photo).toBe(input.invoicePhoto);
 });
+
+test('refused deliveries remain searchable and auditable without invoicing, stock, fulfilment or payment',async()=>{
+  const b=await start(),{receipt}=await seed(b);
+  const order=(await b.desktop('POST','/purchase-orders',{...receipt,dueDate:'2027-01-01'})).body;
+  for(const state of ['sent','confirmed'])
+    expect((await b.desktop('PUT','/purchase-orders/'+order.id,{state})).status).toBe(200);
+  const refused=receipt.lines.map(l=>({variantId:l.variantId,quantity:0,unitCostPaise:0,rejection:{quantity:l.quantity,reason:'Wrong size'}}));
+  const delivery={...receipt,orderId:order.id,lines:refused,invoicePhoto:jpeg(60)};
+  const post=(data:unknown)=>b.desktop('POST','/purchases',data);
+  for(const extra of [{bonus:1},{unitCostPaise:10},{freight:10},{discount:1},{cgst:5},{rejection:undefined}])
+    expect((await post({...delivery,lines:[{...refused[0],...extra}]})).status).toBe(400);
+  const payment={amountPaise:1,mode:'cash',reference:''};
+  expect((await post({...delivery,payment})).status).toBe(400);
+  expect((await post({...delivery,lines:[{...refused[0],rejection:{quantity:11,reason:'Wrong size'}}]})).status).toBe(409);
+  const saved=(await post(delivery)).body;
+  expect(saved).toMatchObject({quantity:0,rejectedQuantity:15,totalPaise:0,paidPaise:0,hasInvoicePhoto:true,orderNumber:order.number});
+  expect(saved.lines[0]).toMatchObject({...refused[0],batchId:null});
+  expect((await post(delivery)).body.id).toBe(saved.id);
+  expect((await post(receipt)).status).toBe(409);
+  expect((await post({...receipt,requestId:'other-request'})).status).toBe(409);
+  const path='/purchases/'+saved.id;
+  expect((await b.desktop('GET',path+'/photo')).body.photo).toBe(delivery.invoicePhoto);
+  expect((await b.desktop('GET','/purchases?q=TRIAL-001')).body).toMatchObject({total:1,items:[{id:saved.id,rejectedQuantity:15}]});
+  expect((await b.desktop('POST',path+'/payments',{requestId:'bad-payment',payment})).status).toBe(409);
+  expect((await b.desktop('GET','/purchase-orders')).body.items[0].state).toBe('confirmed');
+  for(const table of ['purchases','purchase_items','purchase_batches','stock_movements','inventory_balances','journal_entries','supplier_payments'])
+    expect(b.store.db.prepare('SELECT count(*) FROM '+table).pluck().get()).toBe(0);
+  expect(()=>b.store.db.exec('DELETE FROM rejected_variants')).toThrow(/immutable/);
+  expect(()=>b.store.db.exec('DELETE FROM rejected_deliveries')).toThrow(/immutable/);
+  const mixed={...delivery,requestId:'mixed-request',invoiceNumber:'MIXED-1',lines:[receipt.lines[0],refused[1]]};
+  expect((await post(mixed)).body).toMatchObject({quantity:10,rejectedQuantity:5,totalPaise:500000,lines:[{quantity:10},{quantity:0,batchId:null}]});
+  expect((await b.desktop('GET','/purchase-orders')).body.items[0]).toMatchObject({state:'partial',lines:[{received:10},{received:0}]});
+  expect((await post({...mixed,requestId:'replacement',invoiceNumber:'REPLACEMENT-1',lines:[receipt.lines[1]]})).status).toBe(201);
+  expect((await b.desktop('GET','/purchase-orders')).body.items[0].state).toBe('full');
+  expect(b.store.db.prepare('SELECT sum(quantity) FROM stock_movements').pluck().get()).toBe(15);
+});

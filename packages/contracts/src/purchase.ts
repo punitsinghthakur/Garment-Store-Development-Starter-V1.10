@@ -37,6 +37,8 @@ export const INVOICE_PHOTO_LIMIT = 1_500_000;
 export interface InvoicePhoto { photo:string }
 const invoicePhoto = z.string().max(INVOICE_PHOTO_LIMIT).startsWith(INVOICE_PHOTO_PREFIX);
 const invoiceLine = purchaseLineSchema.extend({
+  quantity: purchaseLineSchema.shape.quantity.or(z.literal(0)),
+  unitCostPaise: purchaseLineSchema.shape.unitCostPaise.or(z.literal(0)),
   rejection: z.object({
     quantity:z.number().int().min(1).max(100_000),
     reason:z.string().trim().min(1).max(240),
@@ -72,7 +74,9 @@ export const confirmPurchaseSchema = purchaseFields.extend({
 }).strict().superRefine((p,ctx)=>{
   checkLines(p,ctx);
   const total = p.lines.reduce((n,l)=>n+invoiceLineTotal(l),0);
-  if (p.lines.some(l=>(l.discount ?? 0)>l.quantity*l.unitCostPaise || invoiceLineTotal(l)<=0)
+  if (p.lines.some(l=>l.quantity === 0
+      ? !l.rejection || l.unitCostPaise!==0 || !!(l.bonus || l.discount || l.freight || l.cgst || l.sgst || l.igst)
+      : l.unitCostPaise===0 || (l.discount ?? 0)>l.quantity*l.unitCostPaise || invoiceLineTotal(l)<=0)
       || total>MAX_RECEIPT_TOTAL || (p.payment?.amountPaise ?? 0)>total)
     ctx.addIssue({code:'custom',message:'Invalid discount, invoice total or payment'});
   if (p.lines.some(l=>l.igst) && p.lines.some(l=>l.cgst || l.sgst))
@@ -92,9 +96,10 @@ export type ConfirmPurchase = z.infer<typeof confirmPurchaseSchema>;
 export interface PurchaseLine extends InvoiceLine {
   hsn: string;
   id: string; variantId: string; productName: string; sku: string; size: string; color: string;
-  quantity: number; unitCostPaise: number; totalPaise: number; batchId: string;
+  quantity: number; unitCostPaise: number; totalPaise: number; batchId: string | null;
 }
 export interface PurchaseSummary {
+  rejectedQuantity: number;
   paidPaise: number;
   orderNumber?: number | null;
   id: string; supplierId: string; supplierName: string; invoiceNumber: string;
