@@ -63,7 +63,7 @@ try {
   await nav(page, 'Products');
   await page.getByTestId('product').nth(9).waitFor();
   await page.getByTestId('thumb').first().waitFor();
-  assert.equal(await page.getByTestId('thumb').count(), 1);
+  assert(await page.getByTestId('thumb').count() >= 1);
   await shot('products-table-light');
   await page.getByRole('button', { name: 'Picture view' }).click();
   await page.getByTestId('product').nth(9).waitFor();
@@ -74,7 +74,22 @@ try {
   await page.getByTestId('product').nth(9).waitFor();
   ok('table and picture view, one real photo and neutral placeholders, empty result can be cleared');
 
-  await page.getByRole('button', { name: items[1].name }).click();
+  await page.getByRole('button', { name: 'Table view' }).click();
+  await page.getByText('10 Products · 64 variants').waitFor();
+  const bar = page.getByRole('group', { name: 'Category', exact: true });
+  await bar.getByRole('button', { name: 'शर्ट', exact: true }).click();
+  await page.getByText('2 found').waitFor();
+  await page.getByRole('group', { name: 'Subcategory' }).getByRole('button', { name: 'फ़ॉर्मल' }).click();
+  await page.getByText('1 found').waitFor();
+  assert.deepEqual(await page.getByTestId('size').allTextContents(), ['M', 'L', 'XL', 'M', 'L', 'XL']);
+  await shot('products-category-light');
+  await bar.getByRole('button', { name: 'All categories' }).click();
+  await page.getByTestId('product').nth(9).waitFor();
+  await page.getByRole('button', { name: 'Picture view' }).click();
+  await page.getByText('Size: M, L, XL').first().waitFor();
+  ok('categories and their types filter with one tap; every product shows its sizes');
+
+  await page.getByRole('button', { name: items[1].name }).first().click();
   await page.getByRole('button', { name: 'Size × colour prices' }).click();
   await page.getByTestId('matrix').getByRole('button').first().click();
   await page.getByRole('dialog').getByText('Price history').waitFor();
@@ -134,7 +149,7 @@ try {
     await page.getByTestId('product').nth(9).waitFor();
     await noOverflow(`products ${label}`);
     await shot(`products-${label}`);
-    await page.getByRole('button', { name: items[1].name }).click();
+    await page.getByRole('button', { name: items[1].name }).first().click();
     await page.getByTestId('variant').first().waitFor();
     await noOverflow(`product ${label}`);
     await shot(`product-${label}`);

@@ -9,8 +9,8 @@ import { usePhone } from '../ui';
 
 const TEMPLATE = [
   IMPORT_COLUMNS.join(','),
-  'Oxford Shirt,Shirts,Formal,Example Brand,men,Cotton,Plain,,pcs,6205,L,Blue,,,999,799,700,500',
-  'Oxford Shirt,Shirts,Formal,Example Brand,men,Cotton,Plain,,pcs,6205,XL,Black,,,999,799,700,500',
+  'Oxford Shirt,Shirts,Formal,Example Brand,men,Cotton,Plain,,pcs,6205,L,Blue,,,999,799,700,500,5,3',
+  'Oxford Shirt,Shirts,Formal,Example Brand,men,Cotton,Plain,,pcs,6205,XL,Black,,,999,799,700,500,5,3',
 ].join('\r\n');
 
 export function ImportDialog({ onClose }: { onClose(): void }) {

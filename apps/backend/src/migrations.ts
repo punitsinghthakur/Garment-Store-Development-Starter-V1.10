@@ -302,4 +302,28 @@ CREATE TRIGGER journal_entry_no_delete BEFORE DELETE ON journal_entries BEGIN SE
 CREATE TRIGGER journal_line_no_update BEFORE UPDATE ON journal_lines BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;
 CREATE TRIGGER journal_line_no_delete BEFORE DELETE ON journal_lines BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;`,
   },
+  {
+    // Same spelling and shelf order as tidySize and sizeOrder in the contracts. A spelling whose proper
+    // form already exists is left alone, so no variant is merged.
+    version: 8,
+    name: 'garment-size-order',
+    sql: `UPDATE OR IGNORE catalog_terms SET name = 'XXL', name_key = 'xxl' WHERE kind = 'size' AND name_key = '2xl';
+UPDATE OR IGNORE catalog_terms SET name = 'XXXL', name_key = 'xxxl' WHERE kind = 'size' AND name_key = '3xl';
+UPDATE catalog_terms SET name = upper(name) WHERE kind = 'size' AND name_key IN ('xxs','xs','s','m','l','xl','xxl','xxxl','4xl','5xl','6xl');
+UPDATE catalog_terms SET sort = CASE
+  WHEN name_key IN ('xxs','xs','s','m','l','xl','xxl','xxxl','4xl','5xl','6xl') THEN
+    CASE name_key WHEN 'xxs' THEN 0 WHEN 'xs' THEN 1 WHEN 's' THEN 2 WHEN 'm' THEN 3 WHEN 'l' THEN 4 WHEN 'xl' THEN 5
+      WHEN 'xxl' THEN 6 WHEN 'xxxl' THEN 7 WHEN '4xl' THEN 8 WHEN '5xl' THEN 9 ELSE 10 END
+  WHEN name_key = 'free size' THEN 11
+  WHEN name NOT GLOB '*[^0-9]*' AND name <> '' THEN 100 + min(CAST(name AS INTEGER), 899)
+  WHEN name GLOB '[0-9]*' THEN 1000 + min(CAST(name AS INTEGER), 899)
+  ELSE 5000 END WHERE kind = 'size';`,
+  },
+  {
+    version: 9,
+    name: 'product-gst-low-stock',
+    sql: `ALTER TABLE products ADD COLUMN gst_rate INTEGER CHECK (gst_rate BETWEEN 0 AND 100);
+ALTER TABLE products ADD COLUMN low_stock INTEGER CHECK (low_stock > 0);
+CREATE INDEX purchase_items_variant ON purchase_items(variant_id);`,
+  },
 ];

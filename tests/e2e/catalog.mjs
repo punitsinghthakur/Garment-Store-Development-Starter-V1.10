@@ -17,9 +17,19 @@ try {
   await nav(page, 'Products');
   await page.getByRole('button', { name: 'Add product' }).click();
   await page.getByLabel('Product name').fill('ऑक्सफ़ोर्ड शर्ट');
+  await page.getByLabel('Category', { exact: true }).fill('Jea');
+  await page.getByRole('option', { name: 'Jeans', exact: true }).click();
+  await page.getByRole('group', { name: 'Waist (inches)' }).getByRole('button', { name: '32', exact: true }).waitFor();
+  await shot('product-new-jeans');
   await page.getByLabel('Category', { exact: true }).fill('Shirts');
+  await page.getByRole('group', { name: 'Waist (inches)' }).waitFor({ state: 'detached' });
+  assert.deepEqual(await page.getByRole('group', { name: 'Garment size' }).getByRole('button').allTextContents(), ['S', 'M', 'L', 'XL', 'XXL', 'XXXL']);
+  await page.getByLabel('Sizes').fill('1');
+  await page.keyboard.press('Enter');
+  await page.getByText('numbers like 1, 2, 3, 4 are not garment sizes').waitFor();
+  await page.getByRole('group', { name: 'Garment size' }).getByRole('button', { name: 'XL', exact: true }).click();
   await page.getByLabel('Brand').fill('Raymond');
-  for (const [field, values] of [['Sizes', ['L', 'XL']], ['Colours', ['Blue', 'Black']]]) {
+  for (const [field, values] of [['Sizes', ['l']], ['Colours', ['Blue', 'Black']]]) {
     for (const v of values) { await page.getByLabel(field).fill(v); await page.keyboard.press('Enter'); }
   }
   await page.getByLabel('MRP').fill('999');
@@ -32,7 +42,7 @@ try {
   const rows = page.getByTestId('variant');
   await rows.nth(3).waitFor();
   assert.equal(await rows.count(), 4);
-  ok('2 sizes × 2 colours make 4 variants; price above MRP cannot be saved');
+  ok('sizes by tapping or typing, serial numbers refused, waist sizes only for jeans; 2 sizes × 2 colours make 4 variants; price above MRP cannot be saved');
 
   const blueL = rows.filter({ hasText: 'Blue' }).filter({ has: page.getByRole('cell', { name: 'L', exact: true }) });
   await blueL.getByRole('button', { name: 'Edit' }).click();
@@ -78,7 +88,7 @@ try {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByText('Nothing here yet').waitFor();
   await page.getByRole('tab', { name: 'Archived' }).click();
-  await page.getByTestId('product').waitFor();
+  await page.getByTestId('product').nth(3).waitFor();
   await page.getByRole('tab', { name: 'Active' }).click();
   ok('archived product leaves the list but is kept');
 
@@ -98,7 +108,7 @@ try {
   await page.getByText('Line 2').waitFor();
   assert(await page.getByRole('button', { name: 'Import', exact: true }).isDisabled());
   const lines = ['product,brand,category,size,color,mrp,price'];
-  for (let i = 0; i < 5000; i++) lines.push(`Item ${Math.floor(i / 10)},Brand ${i % 1000 < 500 ? 1 : 2},Bulk,${i % 5},${i % 10 < 5 ? 'Red' : 'Green'},999,799`);
+  for (let i = 0; i < 5000; i++) lines.push(`Item ${Math.floor(i / 10)},Brand ${i % 1000 < 500 ? 1 : 2},Bulk,${['S', 'M', 'L', 'XL', 'XXL'][i % 5]},${i % 10 < 5 ? 'Red' : 'Green'},999,799`);
   let t = performance.now();
   await choose(lines.join('\r\n'));
   await page.getByTestId('import-preview').filter({ hasText: 'Rows: 5000' }).waitFor({ timeout: 60_000 });
@@ -109,18 +119,18 @@ try {
   await page.getByText('Import finished').waitFor({ timeout: 60_000 });
   const importMs = performance.now() - t;
   await page.getByRole('button', { name: 'Close' }).click();
-  await page.getByText('1–50 / 500').waitFor();
+  await page.getByText('1–50 / 5000').waitFor();
   await shot('products');
   ok('bad file is refused with the line number; 5,000 rows import');
 
   const times = {};
   const code = (await api(page, 'GET', `/products/${(await api(page, 'GET', '/products?q=Item%20250')).body.items[0].id}`)).body.variants[0].barcodes[0].code;
-  for (const [name, route] of [['search', '/products?q=item%2025'], ['scan', `/barcodes/${code}`]]) {
+  for (const [name, route] of [['search', '/products?q=item%2025'], ['table', '/variants?q=item%2025'], ['scan', `/barcodes/${code}`]]) {
     const all = [];
     for (let i = 0; i < 30; i++) { t = performance.now(); assert.equal((await api(page, 'GET', route)).status, 200); all.push(performance.now() - t); }
     times[name] = all.sort((a, b) => a - b);
   }
-  console.log(`MEASURED 5,000 variants: preview ${(previewMs / 1000).toFixed(1)} s, import ${(importMs / 1000).toFixed(1)} s; search median ${times.search[15].toFixed(0)} p95 ${times.search[28].toFixed(0)} ms; scan median ${times.scan[15].toFixed(0)} p95 ${times.scan[28].toFixed(0)} ms`);
+  console.log(`MEASURED 5,000 variants: preview ${(previewMs / 1000).toFixed(1)} s, import ${(importMs / 1000).toFixed(1)} s; search median ${times.search[15].toFixed(0)} p95 ${times.search[28].toFixed(0)} ms; table median ${times.table[15].toFixed(0)} p95 ${times.table[28].toFixed(0)} ms; scan median ${times.scan[15].toFixed(0)} p95 ${times.scan[28].toFixed(0)} ms`);
   console.log(`CATALOG ALL PASS (${count})`);
 } catch (e) {
   await onFailure(page, dataRoot, e);

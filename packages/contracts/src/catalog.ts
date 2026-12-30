@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SIZE_RULE, isGarmentSize, tidySize } from './garments';
 
 // ---- money: always whole paise ----
 export const MAX_PAISE = 1_000_000_000; // ₹1 crore for one piece
@@ -48,6 +49,7 @@ export interface Term {
 export const GENDERS = ['', 'men', 'women', 'unisex', 'boys', 'girls', 'kids'] as const;
 const label = (max: number) => z.string().trim().max(max).transform((s) => s.replace(/\s+/g, ' '));
 
+export const GST_RATES = [0, 5, 12, 18] as const;
 export const productSchema = z
   .object({
     name: label(120).pipe(z.string().min(1)),
@@ -60,6 +62,10 @@ export const productSchema = z
     season: label(60),
     unit: label(20).pipe(z.string().min(1)),
     hsn: z.string().trim().regex(/^(\d{4}|\d{6}|\d{8})?$/),
+    /** Percent as told by the shop's accountant. Billing with dated rates comes later (F22). */
+    gstRate: z.number().refine((n) => (GST_RATES as readonly number[]).includes(n), 'Use one of the GST rates').nullable().default(null),
+    /** Warn when a size has fewer pieces than this. */
+    lowStock: z.number().int().min(1).max(100_000).nullable().default(null),
   })
   .refine((p) => p.category !== '' || p.subcategory === '', { path: ['category'], message: 'Choose a category for the subcategory' });
 export type ProductInput = z.infer<typeof productSchema>;
@@ -84,7 +90,7 @@ export type PriceInput = z.infer<typeof priceSchema>;
 const skuSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._/-]{0,39}$/);
 export const variantSchema = z
   .object({
-    size: label(30),
+    size: label(30).transform(tidySize).refine(isGarmentSize, SIZE_RULE),
     color: label(30),
     /** Empty: the server makes one. */
     sku: z.union([z.literal(''), skuSchema]),
@@ -151,12 +157,46 @@ export interface ProductSummary {
   brand: string;
   active: boolean;
   variantCount: number;
+  /** Sizes for sale, smallest first: "M, L, XL". */
+  sizes: string;
+  stock: number;
   minPricePaise: number;
   maxPricePaise: number;
   /** First SKU of the product; the others are on its page. */
   sku: string;
   /** Changes when the photo changes; empty without a photo. */
   photoVersion: string;
+}
+/** One line of the product table: a size and colour with the facts of its product. */
+export interface VariantListItem extends Variant, Omit<ProductInput, 'name' | 'unit'> {
+  productId: string;
+  product: string;
+  productActive: boolean;
+  photoVersion: string;
+  stock: number;
+  /** costPaise is the last purchase price, or the expected cost before the first purchase; this is always the expected one. */
+  expectedCostPaise?: number | null;
+}
+export interface VariantPage {
+  items: VariantListItem[];
+  total: number;
+  products: number;
+}
+export interface StockMovement {
+  id: number;
+  at: string;
+  kind: string;
+  quantity: number;
+}
+export const dealerPinSchema = z.object({ pin: z.string().regex(/^\d{4}$/) });
+/** Shown only to an administrator who has just typed the dealer PIN. */
+export interface VariantDealer {
+  receipt: string;
+  name: string;
+  phone: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  quantity: number;
 }
 export interface ProductPage {
   items: ProductSummary[];
@@ -189,7 +229,7 @@ export interface PriceChange {
 // ---- CSV import ----
 export const IMPORT_COLUMNS = [
   'product', 'category', 'subcategory', 'brand', 'gender', 'fabric', 'design', 'season', 'unit', 'hsn',
-  'size', 'color', 'sku', 'barcode', 'mrp', 'price', 'lowest_price', 'cost',
+  'size', 'color', 'sku', 'barcode', 'mrp', 'price', 'lowest_price', 'cost', 'gst', 'low_stock',
 ] as const;
 export const MAX_IMPORT_ROWS = 5000;
 export const importSchema = z.object({ csv: z.string().min(1).max(2_000_000) });

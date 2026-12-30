@@ -215,6 +215,16 @@ export class AccountService {
     if (!ok) throw new ForbiddenException('Wrong password');
     if (!this.passwordUnchanged(user.id, hash)) throw new ForbiddenException('Wrong password');
   }
+  /** The separate dealer PIN, typed again for every reveal. */
+  async checkPin(user: UserInfo, pin: string) {
+    const hash = this.db.prepare('SELECT pin_hash FROM users WHERE id = ?').pluck().get(user.id) as string | null;
+    if (!hash) throw new ForbiddenException('Set a dealer PIN in My account first');
+    const ok = await this.checked(`pin|${user.id}`, async () => (await verifySecret(pin, hash)) || null);
+    if (!ok) {
+      this.store.audit(`user:${user.id}`, 'pin.failed');
+      throw new ForbiddenException('Wrong PIN');
+    }
+  }
   private passwordUnchanged(id: string, hash: string) {
     return !!this.db
       .prepare('SELECT 1 FROM users WHERE id = ? AND password_hash = ? AND active = 1')

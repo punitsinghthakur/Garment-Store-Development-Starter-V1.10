@@ -3,19 +3,20 @@ import {
   TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import {
-  GENDERS, MAX_VARIANTS, barcodeSchema, formatRupees, parseRupees, priceSchema, productSchema, rupeesInput,
+  AGE_SIZES, FREE_SIZE, GARMENT_CATEGORIES, GENDERS, GST_RATES, LETTER_SIZES, MAX_VARIANTS, WAIST_SIZES, barcodeSchema, formatRupees, garmentCategory, isGarmentSize, newNames,
+  parseRupees, priceSchema, productSchema, rupeesInput, sizeOrder, tidySize,
   type PriceChange, type Product, type ProductInput, type TermKind, type Variant, type VariantInput,
 } from '@garment/contracts';
-import { useError, useT, type TextKey } from '../i18n';
+import { LangContext, useError, useT, type TextKey } from '../i18n';
 import { platform } from '../platform';
 import { useSave, useSession } from '../session';
 import { Empty, ErrorBanner, Icon, Loading, PageHeader, Section, StatusChip, usePhone } from '../ui';
 import { useTerms } from './Products';
 
 const blank: ProductInput = {
-  name: '', category: '', subcategory: '', brand: '', gender: '', fabric: '', design: '', season: '', unit: 'pcs', hsn: '',
+  name: '', category: '', subcategory: '', brand: '', gender: '', fabric: '', design: '', season: '', unit: 'pcs', hsn: '', gstRate: null, lowStock: 3,
 };
 const problems = (p: ProductInput) => {
   const r = productSchema.safeParse(p);
@@ -24,6 +25,7 @@ const problems = (p: ProductInput) => {
 
 function ProductFields({ value, onChange, disabled }: { value: ProductInput; onChange(v: ProductInput): void; disabled: boolean }) {
   const t = useT();
+  const lang = useContext(LangContext);
   const terms = useTerms().data ?? [];
   const bad = problems(value);
   const set = (change: Partial<ProductInput>) => onChange({ ...value, ...change });
@@ -32,15 +34,20 @@ function ProductFields({ value, onChange, disabled }: { value: ProductInput; onC
   );
   const parent = terms.find((c) => c.kind === 'category' && !c.parentId && c.name.toLowerCase() === value.category.trim().toLowerCase());
   const pick = (key: 'category' | 'subcategory' | 'brand', options: string[]) => (
-    <Autocomplete freeSolo fullWidth disabled={disabled} options={options} inputValue={value[key]} onInputChange={(_, v) => set({ [key]: v })}
-      renderInput={(params) => <TextField {...params} label={t(key)} error={bad.has(key)} />} />
+    <Autocomplete freeSolo openOnFocus fullWidth disabled={disabled} options={options} inputValue={value[key]} onInputChange={(_, v) => set({ [key]: v })}
+      renderInput={(params) => <TextField {...params} label={t(key)} error={bad.has(key)} helperText={key === 'category' && !disabled ? t('categoryHint') : undefined} />} />
   );
   const names = (kind: TermKind, parentId: string | null = null) => terms.filter((x) => x.kind === kind && x.parentId === parentId).map((x) => x.name);
+  // The shop's own names first, then the usual garment names it does not have yet.
+  const own = names('category');
+  const ownTypes = parent ? names('category', parent.id) : [];
+  const categories = [...own, ...newNames(GARMENT_CATEGORIES.map((c) => c.name), own, lang)];
+  const types = [...ownTypes, ...newNames(garmentCategory(value.category)?.types ?? [], ownTypes, lang)];
   const row = { direction: { xs: 'column', sm: 'row' }, spacing: 2 } as const;
   return (
     <Stack spacing={2}>
       {field('name', 'productName', true)}
-      <Stack {...row}>{pick('category', names('category'))}{pick('subcategory', parent ? names('category', parent.id) : [])}{pick('brand', names('brand'))}</Stack>
+      <Stack {...row}>{pick('category', categories)}{pick('subcategory', types)}{pick('brand', names('brand'))}</Stack>
       <Typography variant="body2" color="textSecondary" sx={{ pt: 0.5 }}>{t('moreInfo')}</Typography>
       <Stack {...row}>
         <TextField select fullWidth disabled={disabled} label={t('gender')} value={value.gender} onChange={(e) => set({ gender: e.target.value as ProductInput['gender'] })}>
@@ -49,6 +56,14 @@ function ProductFields({ value, onChange, disabled }: { value: ProductInput; onC
         {field('fabric', 'fabric')}{field('design', 'design')}
       </Stack>
       <Stack {...row}>{field('season', 'season')}{field('unit', 'unit', true)}{field('hsn', 'hsn')}</Stack>
+      <Stack {...row}>
+        <TextField select fullWidth disabled={disabled} label={t('gstRate')} helperText={disabled ? undefined : t('gstHint')} value={value.gstRate ?? ''} onChange={(e) => set({ gstRate: e.target.value === '' ? null : Number(e.target.value) })}>
+          <MenuItem value="">–</MenuItem>
+          {GST_RATES.map((r) => <MenuItem key={r} value={r}>{r}%</MenuItem>)}
+        </TextField>
+        <TextField fullWidth disabled={disabled} label={t('lowStock')} helperText={disabled ? undefined : t('lowStockHint')} value={value.lowStock ?? ''} slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+          onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '').slice(0, 6)); set({ lowStock: n || null }); }} />
+      </Stack>
     </Stack>
   );
 }
@@ -78,12 +93,13 @@ function PriceFields({ value, onChange }: { value: PriceText; onChange(v: PriceT
 }
 
 /** Choose sizes and colours; every combination becomes a variant with the same starting price. */
-function VariantBuilder({ existing, onChange }: { existing: Variant[]; onChange(v: VariantInput[] | null): void }) {
+function VariantBuilder({ existing, category, onChange }: { existing: Variant[]; category: string; onChange(v: VariantInput[] | null): void }) {
   const t = useT();
   const terms = useTerms().data ?? [];
   const { permissions } = useSession();
   const [sizes, setSizes] = useState<string[]>([]);
   const [colors, setColors] = useState<string[]>([]);
+  const [badSize, setBadSize] = useState(false);
   const [price, setPrice] = useState<PriceText>({ mrp: '', price: '', floor: '', cost: '' });
   const id = (size: string, color: string) => `${size}\u0000${color}`.toLowerCase();
   const have = new Set(existing.map((v) => id(v.size, v.color)));
@@ -97,15 +113,40 @@ function VariantBuilder({ existing, onChange }: { existing: Variant[]; onChange(
     onChange(rows.map((v) => ({ ...v, sku: '', barcode: '', ...prices, ...(permissions.includes('cost.view') ? { costPaise } : {}) })));
   };
   const clean = (list: string[]) => [...new Map(list.map((s) => s.trim().replace(/\s+/g, ' ').slice(0, 30)).filter(Boolean).map((s) => [s.toLowerCase(), s])).values()];
-  const pick = (kind: 'size' | 'color', value: string[], set: (v: string[]) => void) => (
-    <Autocomplete multiple freeSolo autoSelect fullWidth options={terms.filter((x) => x.kind === kind).map((x) => x.name)} value={value}
-      onChange={(_, v) => { const next = clean(v); set(next); report(kind === 'size' ? next : sizes, kind === 'color' ? next : colors, price); }}
-      renderInput={(params) => <TextField {...params} label={t(kind === 'size' ? 'sizes' : 'colors')} helperText={t('enterHint')} />} />
-  );
+  const chooseSizes = (list: string[]) => {
+    const typed = clean(list.map(tidySize));
+    const next = typed.filter(isGarmentSize).sort((a, b) => sizeOrder(a) - sizeOrder(b));
+    setBadSize(next.length < typed.length);
+    setSizes(next);
+    report(next, colors, price);
+  };
+  const also = garmentCategory(category)?.also;
+  const groups: { label: TextKey; sizes: readonly string[] }[] = [
+    { label: 'letterSizes', sizes: also === 'free' ? [...LETTER_SIZES, FREE_SIZE] : LETTER_SIZES },
+    ...(also === 'waist' ? [{ label: 'waistSizes' as const, sizes: WAIST_SIZES }] : []),
+    ...(also === 'age' ? [{ label: 'ageSizes' as const, sizes: AGE_SIZES }] : []),
+  ];
+  const known = (kind: TermKind) => terms.filter((x) => x.kind === kind).map((x) => x.name);
   const rows = combine(sizes, colors);
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>{pick('size', sizes, setSizes)}{pick('color', colors, setColors)}</Stack>
+      {groups.map((g) => (
+        <Stack key={g.label} direction="row" useFlexGap spacing={1} role="group" aria-label={t(g.label)} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <Typography variant="body2" color="textSecondary" sx={{ minWidth: 120 }}>{t(g.label)}</Typography>
+          {g.sizes.map((s) => {
+            const on = sizes.includes(s);
+            return <Chip key={s} label={s} clickable color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} aria-pressed={on} sx={{ minWidth: 48, height: 40, fontWeight: 650 }}
+              onClick={() => chooseSizes(on ? sizes.filter((x) => x !== s) : [...sizes, s])} />;
+          })}
+        </Stack>
+      ))}
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+        <Autocomplete multiple freeSolo autoSelect fullWidth options={known('size').filter(isGarmentSize)} value={sizes} onChange={(_, v) => chooseSizes(v)}
+          renderInput={(params) => <TextField {...params} label={t('sizes')} error={badSize} helperText={t(badSize ? 'sizeRule' : 'sizeHint')} />} />
+        <Autocomplete multiple freeSolo autoSelect fullWidth options={known('color')} value={colors}
+          onChange={(_, v) => { const next = clean(v); setColors(next); report(sizes, next, price); }}
+          renderInput={(params) => <TextField {...params} label={t('colors')} helperText={t('enterHint')} />} />
+      </Stack>
       <Typography variant="body2" color="textSecondary" sx={{ pt: 0.5 }}>{t('priceSection')}</Typography>
       <PriceFields value={price} onChange={(p) => { setPrice(p); report(sizes, colors, p); }} />
       <Typography data-testid="new-variants">{t('willCreate')}: {rows.length}{rows.length > 0 && rows.length <= 30 && (sizes.length > 0 || colors.length > 0) && ` (${rows.map((v) => [v.color, v.size].filter(Boolean).join(' ')).join(', ')})`}</Typography>
@@ -124,7 +165,7 @@ export function NewProduct({ online, onClose }: { online: boolean; onClose(id?: 
     <>
       <PageHeader title={t('addProduct')} actions={<Button startIcon={<Icon name="back" />} onClick={() => onClose()}>{t('back')}</Button>} />
       <Section title={t('basicInfo')} icon="products"><ProductFields value={product} onChange={setProduct} disabled={false} /></Section>
-      <Section title={t('variants')} icon="grid"><VariantBuilder existing={[]} onChange={setVariants} /></Section>
+      <Section title={t('variants')} icon="grid"><VariantBuilder existing={[]} category={product.category} onChange={setVariants} /></Section>
       <ErrorBanner error={save.error} />
       <Stack direction="row" spacing={1}>
         <Button variant="contained" size="large" disabled={!online || !variants || problems(product).size > 0 || save.isPending}
@@ -226,7 +267,7 @@ export function ProductView({ id, online, scanned, onClose }: { id: string; onli
       }>
         {adding && (
           <Stack spacing={2} sx={{ mb: 3 }}>
-            <VariantBuilder existing={variants} onChange={setAdded} />
+            <VariantBuilder existing={variants} category={saved.category} onChange={setAdded} />
             <Stack direction="row" spacing={1}>
               <Button variant="contained" disabled={!online || !added || add.isPending} onClick={() => add.mutate({ variants: added }, { onSuccess: () => { setAdding(false); setAdded(null); } })}>{t('add')}</Button>
               <Button onClick={() => setAdding(false)}>{t('cancel')}</Button>
@@ -283,7 +324,7 @@ const canMatrix = (variants: Variant[]) => different(variants.map((v) => v.size)
 /** Prices by colour (rows) and size (columns); a cell opens that variant. */
 function Matrix({ variants, disabled, onPick }: { variants: Variant[]; disabled: boolean; onPick(id: string): void }) {
   const t = useT();
-  const sizes = different(variants.map((v) => v.size));
+  const sizes = different(variants.map((v) => v.size)).sort((a, b) => sizeOrder(a) - sizeOrder(b));
   return (
     <TableContainer>
       <Table size="small" data-testid="matrix" sx={{ width: 'auto' }}>
@@ -308,7 +349,7 @@ function Matrix({ variants, disabled, onPick }: { variants: Variant[]; disabled:
   );
 }
 
-function VariantDialog({ variant: v, onClose }: { variant: Variant; onClose(): void }) {
+export function VariantDialog({ variant: v, onClose }: { variant: Variant; onClose(): void }) {
   const t = useT();
   const showError = useError();
   const { permissions } = useSession();

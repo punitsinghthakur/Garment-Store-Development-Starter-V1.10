@@ -31,7 +31,7 @@ export class PurchaseService {
       OR EXISTS (SELECT 1 FROM barcodes bc WHERE bc.variant_id=v.id AND instr(bc.code,?)>0))`;
     const params = [storeId, ...Array(6).fill(q.q)];
     const total = this.db.prepare('SELECT count(*) FROM (' + variantSelect + where + ')').pluck().get(...params) as number;
-    const rows = this.db.prepare(variantSelect + where + ' ORDER BY p.name COLLATE NOCASE,v.sku LIMIT ? OFFSET ?')
+    const rows = this.db.prepare(variantSelect + where + ' ORDER BY p.name COLLATE NOCASE,p.id,cl.name,sz.sort,sz.name,v.sku LIMIT ? OFFSET ?')
       .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as VariantRow[];
     return { total, items: rows.map(r => ({ ...r, receivable: !!r.receivable })) };
   }

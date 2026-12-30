@@ -28,10 +28,18 @@ import {
   type TermKind,
   type Variant,
   type VariantInput,
+  type StockMovement,
+  type VariantDealer,
+  type VariantListItem,
+  type VariantPage,
   type createProductSchema,
   type productQuerySchema,
   type updateProductSchema,
   type updateVariantSchema,
+  SIZE_RULE,
+  isGarmentSize,
+  sizeOrder,
+  tidySize,
 } from '@garment/contracts';
 import type { Store } from './store';
 import { checkPicture } from './accounts';
@@ -79,15 +87,17 @@ export class CatalogService {
     return this.sql('SELECT id, kind, name, parent_id AS parentId FROM catalog_terms ORDER BY kind, sort, name')
       .all() as Term[];
   }
-  renameTerm(id: string, name: string, actor: string) {
+  renameTerm(id: string, typed: string, actor: string) {
     const term = this.terms().find((t) => t.id === id);
     if (!term) throw new NotFoundException('Not found');
+    const name = term.kind === 'size' ? tidySize(typed) : typed;
+    if (term.kind === 'size' && !isGarmentSize(name)) throw new BadRequestException(SIZE_RULE);
     const taken = this.terms().some(
       (t) => t.id !== id && t.kind === term.kind && t.parentId === term.parentId && key(t.name) === key(name),
     );
     if (taken) throw new ConflictException('This name is already in the list');
     this.db.transaction(() => {
-      this.sql('UPDATE catalog_terms SET name = ?, name_key = ? WHERE id = ?').run(name, key(name), id);
+      this.sql('UPDATE catalog_terms SET name = ?, name_key = ?, sort = ? WHERE id = ?').run(name, key(name), term.kind === 'size' ? sizeOrder(name) : 0, id);
       this.store.audit(actor, 'term.rename', `${term.kind}: ${term.name} → ${name}`);
     })();
     this.store.bump();
@@ -99,9 +109,8 @@ export class CatalogService {
       .get(kind, key(name), parentId ?? '') as { id: string } | undefined;
     if (found) return found.id;
     const id = randomUUID();
-    const sort = this.sql('SELECT count(*) FROM catalog_terms WHERE kind = ?').pluck().get(kind) as number;
     this.sql('INSERT INTO catalog_terms (id, kind, name, name_key, parent_id, sort) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, kind, name, key(name), parentId, kind === 'size' ? sort : 0);
+      .run(id, kind, name, key(name), parentId, kind === 'size' ? sizeOrder(name) : 0);
     return id;
   }
 
@@ -125,6 +134,9 @@ export class CatalogService {
     const items = this.sql(
         `SELECT p.id, p.name, coalesce(c.name, '') AS category, coalesce(b.name, '') AS brand, p.active,
            (SELECT count(*) FROM variants WHERE product_id = p.id AND active = 1) AS variantCount,
+           (SELECT coalesce(group_concat(name, ', ' ORDER BY sort, name), '') FROM (SELECT DISTINCT s.name, s.sort FROM variants v
+              JOIN catalog_terms s ON s.id = v.size_id WHERE v.product_id = p.id AND v.active = 1)) AS sizes,
+           (SELECT coalesce(sum(available_quantity), 0) FROM inventory_balances JOIN variants v ON v.id = variant_id WHERE v.product_id = p.id) AS stock,
            (SELECT coalesce(min(price_paise), 0) FROM variants WHERE product_id = p.id AND active = 1) AS minPricePaise,
            (SELECT coalesce(max(price_paise), 0) FROM variants WHERE product_id = p.id AND active = 1) AS maxPricePaise,
            (SELECT coalesce(min(sku), '') FROM variants WHERE product_id = p.id) AS sku,
@@ -137,17 +149,59 @@ export class CatalogService {
       total: this.sql(`SELECT count(*) ${from}`).pluck().get(args) as number,
     };
   }
+  /** The product table: one line per size and colour. */
+  rows({ q, category, status, page }: z.infer<typeof productQuerySchema>, viewer: Viewer): VariantPage {
+    const where = [status === 'active' ? 'p.active AND v.active' : 'NOT (p.active AND v.active)'];
+    if (category) where.push('(p.category_id = @category OR p.subcategory_id = @category)');
+    if (q) {
+      where.push(`(p.name LIKE @like ESCAPE '\\' OR b.name LIKE @like ESCAPE '\\' OR v.sku LIKE @like ESCAPE '\\'
+        OR v.id IN (SELECT variant_id FROM barcodes WHERE code = @code))`);
+    }
+    const from = `FROM variants v JOIN products p ON p.id = v.product_id LEFT JOIN catalog_terms b ON b.id = p.brand_id WHERE ${where.join(' AND ')}`;
+    const args = { category, like: `%${q.replace(/[\\%_]/g, '\\$&')}%`, code: normalizeBarcode(q) };
+    const count = this.sql(`SELECT count(*) AS total, count(DISTINCT p.id) AS products ${from}`).get(args) as { total: number; products: number };
+    const ids = this.sql(`SELECT v.id ${from.replace(' WHERE ', ' LEFT JOIN catalog_terms s ON s.id = v.size_id LEFT JOIN catalog_terms c ON c.id = v.color_id WHERE ')}
+      ORDER BY p.name_key, p.id, c.name, s.sort, s.name, v.sku LIMIT ${PAGE_SIZE} OFFSET @offset`).pluck().all({ ...args, offset: page * PAGE_SIZE }) as string[];
+    const products = new Map<string, Product>();
+    const items = ids.map((id): VariantListItem => {
+      const row = this.variant(id);
+      let p = products.get(row.productId);
+      if (!p) products.set(row.productId, (p = this.product(row.productId, viewer)));
+      const more = this.sql(`SELECT (SELECT coalesce(sum(available_quantity), 0) FROM inventory_balances WHERE variant_id = @id) AS stock,
+        (SELECT unit_cost_paise FROM purchase_items WHERE variant_id = @id ORDER BY rowid DESC LIMIT 1) AS lastCost,
+        (SELECT CASE WHEN EXISTS (SELECT 1 FROM product_photos WHERE product_id = p.id) THEN p.updated_at ELSE '' END FROM products p WHERE p.id = @product) AS photoVersion`)
+        .get({ id, product: row.productId }) as { stock: number; lastCost: number | null; photoVersion: string };
+      const { id: _i, name, unit: _u, active, version: _v, hasPhoto: _h, variants, ...facts } = p;
+      const variant = variants.find((v) => v.id === id)!;
+      return {
+        ...facts, ...variant, productId: row.productId, product: name, productActive: active, stock: more.stock, photoVersion: more.photoVersion,
+        ...(viewer.can('cost.view') ? { costPaise: more.lastCost ?? variant.costPaise, expectedCostPaise: variant.costPaise } : {}),
+      };
+    });
+    return { items, ...count };
+  }
+  movements(id: string): StockMovement[] {
+    this.variant(id);
+    return this.sql('SELECT id, at, source_type AS kind, quantity FROM stock_movements WHERE variant_id = ? ORDER BY id DESC LIMIT 200').all(id) as StockMovement[];
+  }
+  /** The caller has checked the administrator and the PIN. */
+  dealersOf(id: string, actor: string): VariantDealer[] {
+    const v = this.variant(id);
+    this.store.audit(actor, 'dealer.reveal', v.sku);
+    return this.sql(`SELECT r.id AS receipt, r.supplier_name AS name, s.phone, r.invoice_number AS invoiceNumber, r.invoice_date AS invoiceDate, i.quantity
+      FROM purchase_items i JOIN purchases r ON r.id = i.purchase_id JOIN suppliers s ON s.id = r.supplier_id WHERE i.variant_id = ? ORDER BY i.rowid DESC LIMIT 5`).all(id) as VariantDealer[];
+  }
   product(id: string, viewer: Viewer): Product {
     const row = this.sql(
         `SELECT p.id, p.name, coalesce(c.name, '') AS category, coalesce(sc.name, '') AS subcategory, coalesce(b.name, '') AS brand,
-           p.gender, p.fabric, p.design, p.season, p.unit, p.hsn, p.active, p.version,
+           p.gender, p.fabric, p.design, p.season, p.unit, p.hsn, p.gst_rate AS gstRate, p.low_stock AS lowStock, p.active, p.version,
            EXISTS (SELECT 1 FROM product_photos WHERE product_id = p.id) AS hasPhoto
          FROM products p LEFT JOIN catalog_terms c ON c.id = p.category_id LEFT JOIN catalog_terms sc ON sc.id = p.subcategory_id
          LEFT JOIN catalog_terms b ON b.id = p.brand_id WHERE p.id = ?`,
       )
       .get(id) as (Omit<Product, 'active' | 'hasPhoto' | 'variants'> & { active: number; hasPhoto: number }) | undefined;
     if (!row) throw new NotFoundException('Product not found');
-    const variants = this.sql(`${VARIANT} WHERE v.product_id = ? ORDER BY c.name, s.sort, v.sku`)
+    const variants = this.sql(`${VARIANT} WHERE v.product_id = ? ORDER BY c.name, s.sort, s.name, v.sku`)
       .all(id) as VariantRow[];
     return { ...row, active: !!row.active, hasPhoto: !!row.hasPhoto, variants: variants.map((v) => this.show(v, viewer)) };
   }
@@ -190,8 +244,8 @@ export class CatalogService {
   private insertProduct(p: ProductInput, requestId: string, actor: string): string {
     const id = randomUUID();
     this.sql(
-        `INSERT INTO products (id, request_id, name, name_key, category_id, subcategory_id, brand_id, gender, fabric, design, season, unit, hsn, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO products (id, request_id, name, name_key, category_id, subcategory_id, brand_id, gender, fabric, design, season, unit, hsn, gst_rate, low_stock, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, requestId, ...this.productCells(p), now(), now());
     this.store.audit(actor, 'product.create', p.name);
@@ -200,14 +254,14 @@ export class CatalogService {
   private productCells(p: ProductInput) {
     const category = this.term('category', p.category);
     const sub = this.term('category', p.subcategory, category);
-    return [p.name, key(p.name), category, sub, this.term('brand', p.brand), p.gender, p.fabric, p.design, p.season, p.unit, p.hsn];
+    return [p.name, key(p.name), category, sub, this.term('brand', p.brand), p.gender, p.fabric, p.design, p.season, p.unit, p.hsn, p.gstRate, p.lowStock];
   }
   update(id: string, { version, product, active }: z.infer<typeof updateProductSchema>, viewer: Viewer): Product {
     this.db.transaction(() => {
       const before = this.product(id, viewer);
       const r = this.sql(
           `UPDATE products SET name = ?, name_key = ?, category_id = ?, subcategory_id = ?, brand_id = ?, gender = ?, fabric = ?,
-             design = ?, season = ?, unit = ?, hsn = ?, active = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
+             design = ?, season = ?, unit = ?, hsn = ?, gst_rate = ?, low_stock = ?, active = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
         )
         .run(...this.productCells(product), Number(active), now(), id, version);
       if (r.changes === 0) throw stale();
@@ -415,6 +469,7 @@ export class CatalogService {
       name: cell('product'), category: cell('category'), subcategory: cell('subcategory'), brand: cell('brand'),
       gender: cell('gender').toLowerCase(), fabric: cell('fabric'), design: cell('design'), season: cell('season'),
       unit: cell('unit') || 'pcs', hsn: cell('hsn'),
+      gstRate: cell('gst') ? Number(cell('gst').replace(/%$/, '')) : null, lowStock: cell('low_stock') ? Number(cell('low_stock')) : null,
     });
     const mrpPaise = money('mrp', true);
     const variant = variantSchema.parse({

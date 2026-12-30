@@ -44,6 +44,7 @@ import {
   addBarcodeSchema,
   addVariantsSchema,
   createProductSchema,
+  dealerPinSchema,
   importCommitSchema,
   importSchema,
   photoSchema,
@@ -234,6 +235,20 @@ class ApiController {
   @Allow('device') @Needs(...READ_CATALOG) @Get('products')
   products(@Query(new Zod(productQuerySchema)) q: z.infer<typeof productQuerySchema>) {
     return this.catalog.search(q);
+  }
+  @Allow('device') @Needs(...READ_CATALOG) @Get('variants')
+  variantRows(@Query(new Zod(productQuerySchema)) q: z.infer<typeof productQuerySchema>, @Req() req: Req) {
+    return this.catalog.rows(q, this.viewer(req));
+  }
+  @Allow('device') @Needs('stock.view', 'stock.manage') @Get('variants/:id/movements')
+  movements(@Param('id') id: string) {
+    return this.catalog.movements(id);
+  }
+  @Allow('device') @Needs('purchases.manage') @HttpCode(200) @Post('variants/:id/dealers')
+  async variantDealers(@Param('id') id: string, @Body(new Zod(dealerPinSchema)) b: z.infer<typeof dealerPinSchema>, @Req() req: Req) {
+    this.dealerAdmin(req);
+    await this.accounts.checkPin(req.user, b.pin);
+    return this.catalog.dealersOf(id, req.actor);
   }
   @Allow('device') @Needs(...READ_CATALOG) @Get('products/:id')
   product(@Param('id') id: string, @Req() req: Req) {

@@ -236,7 +236,41 @@ test('the list shows the first SKU and a photo version that changes with the pho
 
 test('import keeps the limit of variants per product', async () => {
   const b = await start();
-  const rows = Array.from({ length: 301 }, (_, i) => `Big,${i},100`);
+  const rows = Array.from({ length: 301 }, (_, i) => `Big,${100 + i},100`);
   const r = await b.desktop('POST', '/imports/products/validate', { csv: ['product,size,mrp', ...rows].join('\n') });
   expect(r.body.errors).toEqual([{ line: 302, message: 'Too many variants for one product' }]);
+});
+
+test('sizes are garment sizes, in shelf order, in the form, the list and the file', async () => {
+  const b = await start();
+  const make = (requestId: string, sizes: string[]) =>
+    b.desktop('POST', '/products', { requestId, product: { ...product, name: requestId }, variants: sizes.map((s) => variant(s, 'Blue')) });
+  expect((await make('serial-number-size', ['1'])).status).toBe(400);
+  const made = (await make('mixed-order-sizes', ['2xl', 's', 'XL', 'Medium', 'L'])).body;
+  expect(made.variants.map((v: { size: string }) => v.size)).toEqual(['S', 'M', 'L', 'XL', 'XXL']);
+  expect((await b.desktop('GET', '/products')).body.items[0].sizes).toBe('S, M, L, XL, XXL');
+  expect((await b.desktop('GET', '/inventory')).body.items.map((v: { size: string }) => v.size)).toEqual(['S', 'M', 'L', 'XL', 'XXL']);
+  // "2XL" is XXL, so it exists already.
+  expect((await b.desktop('POST', `/products/${made.id}/variants`, { variants: [variant('XXL', 'Blue')] })).status).toBe(409);
+  const file = (await b.desktop('POST', '/imports/products/validate', { csv: 'product,size,mrp\nShirt,3,100\nShirt,xl,100' })).body;
+  expect(file.errors).toEqual([{ line: 2, message: expect.stringContaining('S, M, L, XL, XXL') }]);
+  const small = (await b.desktop('GET', '/terms')).body.find((t: { kind: string; name: string }) => t.kind === 'size' && t.name === 'S');
+  expect((await b.desktop('PATCH', `/terms/${small.id}`, { name: '2' })).status).toBe(400);
+  expect((await b.desktop('PATCH', `/terms/${small.id}`, { name: 'xs' })).status).toBe(200);
+  expect((await b.desktop('GET', '/products')).body.items[0].sizes).toBe('XS, M, L, XL, XXL');
+});
+
+test('GST rate and low stock limit are kept, imported and checked', async () => {
+  const b = await start();
+  const made = (await make(b, { gstRate: 5, lowStock: 3 })).body;
+  expect(made).toMatchObject({ gstRate: 5, lowStock: 3 });
+  expect((await make(b, { name: 'Odd', gstRate: 7 })).status).toBe(400);
+  expect((await make(b, { name: 'Odd', lowStock: 0 })).status).toBe(400);
+  const { id: _i, active: _a, version, hasPhoto: _h, variants: _v, ...saved } = made;
+  expect((await b.desktop('PUT', `/products/${made.id}`, { version, active: true, product: { ...saved, gstRate: null, lowStock: 10 } })).body).toMatchObject({ gstRate: null, lowStock: 10 });
+  const file = 'product,size,mrp,gst,low_stock\nKurta,M,500,5%,2\nKurti,M,500,,';
+  expect((await b.desktop('POST', '/imports/products/commit', { csv: file, requestId: 'import-gst-1' })).status).toBe(201);
+  const rows = (await b.desktop('GET', '/variants?q=Kurt')).body.items;
+  expect(rows).toMatchObject([{ product: 'Kurta', gstRate: 5, lowStock: 2 }, { product: 'Kurti', gstRate: null, lowStock: null }]);
+  expect((await b.desktop('POST', '/imports/products/validate', { csv: 'product,mrp,gst\nA,100,abc' })).body.errors).toHaveLength(1);
 });

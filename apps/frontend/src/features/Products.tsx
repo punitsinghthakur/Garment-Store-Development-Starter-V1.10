@@ -1,10 +1,10 @@
 import {
-  Alert, Box, Button, Card, CardActionArea, InputAdornment, MenuItem, Paper, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs,
+  Alert, Box, Button, Card, CardActionArea, Chip, InputAdornment, Paper, Stack, Tab, Tabs,
   TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
-import { PAGE_SIZE, formatRupees, type ProductPage, type ProductSummary, type ScanResult, type Term } from '@garment/contracts';
+import { PAGE_SIZE, formatRupees, type ProductPage, type ProductSummary, type ScanResult, type Term, type VariantPage } from '@garment/contracts';
 import { useT } from '../i18n';
 import { platform } from '../platform';
 import { useSession } from '../session';
@@ -15,41 +15,13 @@ import { ImportDialog } from './ImportDialog';
 import { NewProduct, ProductView } from './ProductEditor';
 import { CameraScanner } from './Scanner';
 import { Thumb } from './Thumb';
+import { VariantTable } from './VariantTable';
 
 export const useTerms = () => useQuery({ queryKey: ['terms'], queryFn: () => platform.request('GET', '/terms') as Promise<Term[]> });
 
 const priceRange = (p: ProductSummary) =>
   p.variantCount === 0 ? '–' : formatRupees(p.minPricePaise) + (p.maxPricePaise > p.minPricePaise ? ` – ${formatRupees(p.maxPricePaise)}` : '');
 const skus = (p: ProductSummary) => (p.variantCount > 1 ? `${p.sku} +${p.variantCount - 1}` : p.sku);
-
-function ProductTable({ items, onOpen }: { items: ProductSummary[]; onOpen(id: string): void }) {
-  const t = useT();
-  return (
-    <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: '12px' }}>
-      <Table size="small">
-        <TableHead><TableRow><TableCell>{t('productName')}</TableCell><TableCell>{t('brand')}</TableCell><TableCell>{t('category')}</TableCell><TableCell align="right">{t('variants')}</TableCell><TableCell align="right">{t('price')}</TableCell><TableCell>{t('status')}</TableCell></TableRow></TableHead>
-        <TableBody>
-          {items.map((p) => (
-            <TableRow key={p.id} hover data-testid="product" sx={{ cursor: 'pointer' }} onClick={() => onOpen(p.id)}>
-              <TableCell>
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                  <Thumb product={p} width={40} height={40} />
-                  <Box sx={{ minWidth: 0 }}>
-                    <Button size="small" sx={{ p: 0, minWidth: 0, minHeight: 0, textAlign: 'left', lineHeight: 1.4, fontSize: '0.9rem', overflowWrap: 'anywhere' }} onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>{p.name}</Button>
-                    <Typography variant="caption" color="textSecondary" component="div">{skus(p)}</Typography>
-                  </Box>
-                </Stack>
-              </TableCell>
-              <TableCell>{p.brand || '–'}</TableCell><TableCell>{p.category || '–'}</TableCell><TableCell align="right">{p.variantCount}</TableCell>
-              <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{priceRange(p)}</TableCell>
-              <TableCell><StatusChip tone={p.active ? 'success' : 'neutral'} label={t(p.active ? 'forSale' : 'archived')} /></TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
-  );
-}
 
 function ProductGrid({ items, onOpen, phone }: { items: ProductSummary[]; onOpen(id: string): void; phone: boolean }) {
   const t = useT();
@@ -62,9 +34,10 @@ function ProductGrid({ items, onOpen, phone }: { items: ProductSummary[]; onOpen
             <Box sx={{ minWidth: 0, flex: phone ? 1 : undefined, width: phone ? undefined : '100%' }}>
               <Typography sx={{ fontWeight: 650, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{p.name}</Typography>
               <Typography variant="body2" color="textSecondary">{[p.brand, p.category].filter(Boolean).join(' · ') || skus(p)}</Typography>
+              {p.sizes && <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.5, overflowWrap: 'anywhere' }}>{t('size')}: {p.sizes}</Typography>}
               <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', mt: 0.5 }}>
                 <Typography sx={{ fontWeight: 700 }}>{priceRange(p)}</Typography>
-                <Typography variant="body2" color="textSecondary">{p.variantCount} {t('variantsShort')}</Typography>
+                <Typography variant="body2" color="textSecondary">{t('stock')}: {p.stock.toLocaleString('en-IN')}</Typography>
                 {!p.active && <StatusChip tone="neutral" label={t('archived')} />}
               </Stack>
             </Box>
@@ -72,6 +45,25 @@ function ProductGrid({ items, onOpen, phone }: { items: ProductSummary[]; onOpen
         </Card>
       ))}
     </Box>
+  );
+}
+
+/** Main categories, and under the chosen one its own types. On a phone the row slides sideways. */
+function CategoryBar({ categories, value, onChange }: { categories: Term[]; value: string; onChange(id: string): void }) {
+  const t = useT();
+  const main = categories.find((c) => c.id === value)?.parentId ?? value;
+  const types = categories.filter((c) => main && c.parentId === main);
+  const row = (label: string, chips: { id: string; name: string }[], chosen: string) => (
+    <Box role="group" aria-label={label} sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: { xs: 'nowrap', sm: 'wrap' }, overflowX: { xs: 'auto', sm: 'visible' }, p: 0.25 }}>
+      {chips.map((c) => <Chip key={c.id} label={c.name} clickable aria-pressed={c.id === chosen} color={c.id === chosen ? 'primary' : 'default'} variant={c.id === chosen ? 'filled' : 'outlined'}
+        sx={{ flexShrink: 0, height: 36 }} onClick={() => onChange(c.id)} />)}
+    </Box>
+  );
+  return (
+    <>
+      {row(t('category'), [{ id: '', name: t('allCategories') }, ...categories.filter((c) => !c.parentId)], main)}
+      {types.length > 0 && row(t('subcategory'), [{ id: main, name: t('allTypes') }, ...types], value)}
+    </>
   );
 }
 
@@ -91,8 +83,16 @@ export function Products({ online, start }: { online: boolean; start: ProductAct
   const [status, setStatus] = useState<'active' | 'archived'>('active');
   const [page, setPage] = useState(0);
   const query = new URLSearchParams({ q: useDeferredValue(q), category, status, page: String(page) }).toString();
-  const list = useQuery({
+  const table = !phone && view === 'list';
+  const rows = useQuery({
+    queryKey: ['variant-rows', query],
+    enabled: table,
+    queryFn: () => platform.request('GET', `/variants?${query}`) as Promise<VariantPage>,
+    placeholderData: keepPreviousData,
+  });
+  const cards = useQuery({
     queryKey: ['products', query],
+    enabled: !table,
     queryFn: () => platform.request('GET', `/products?${query}`) as Promise<ProductPage>,
     placeholderData: keepPreviousData,
   });
@@ -105,11 +105,13 @@ export function Products({ online, start }: { online: boolean; start: ProductAct
   if (open === 'new') return <NewProduct online={online} onClose={(id) => setOpen(id ?? null)} />;
   if (open) return <ProductView key={open} id={open} online={online} scanned={scan.data?.productId === open ? scan.data.variantId : undefined} onClose={() => { scan.reset(); setOpen(null); }} />;
   const categories = terms.data?.filter((c) => c.kind === 'category') ?? [];
+  const list = table ? rows : cards;
   const total = list.data?.total ?? 0;
+  const products = table ? rows.data?.products ?? 0 : total;
   const filtered = !!q || !!category;
   return (
     <>
-      <PageHeader title={list.data ? `${total.toLocaleString('en-IN')} ${t(filtered ? 'found' : 'products')}` : ' '} actions={
+      <PageHeader title={list.data ? `${products.toLocaleString('en-IN')} ${t(filtered ? 'found' : 'products')}${table && total > products ? ` · ${total.toLocaleString('en-IN')} ${t('variantsShort')}` : ''}` : ' '} actions={
         <>
           {canEdit && <Button startIcon={<Icon name="edit" />} disabled={!online} onClick={() => setRenaming(true)}>{t('lists')}</Button>}
           {canEdit && desktop && <Button startIcon={<Icon name="upload" />} onClick={() => setImporting(true)}>{t('importCsv')}</Button>}
@@ -122,21 +124,16 @@ export function Products({ online, start }: { online: boolean; start: ProductAct
           <TextField autoFocus fullWidth size="small" label={t('search')} value={q} onChange={(e) => filter(setQ)(e.target.value)}
             slotProps={{ input: { startAdornment: <InputAdornment position="start"><Icon name="search" /></InputAdornment> } }}
             onKeyDown={(e) => { if (e.key === 'Enter' && /^\d{8,14}$/.test(q.trim())) { scan.mutate(q); setQ(''); } }} />
-          <TextField select size="small" label={t('category')} value={category} onChange={(e) => filter(setCategory)(e.target.value)} sx={{ minWidth: 200 }}>
-            <MenuItem value="">{t('allCategories')}</MenuItem>
-            {categories.filter((c) => !c.parentId).flatMap((c) => [c, ...categories.filter((s) => s.parentId === c.id)]).map((c) => (
-              <MenuItem key={c.id} value={c.id}>{c.parentId ? `– ${c.name}` : c.name}</MenuItem>
-            ))}
-          </TextField>
           <CameraScanner label={t('camera')} onResult={(c) => scan.mutate(c)} />
         </Stack>
+        {categories.length > 0 && <CategoryBar categories={categories} value={category} onChange={filter(setCategory)} />}
         <Stack direction="row" sx={{ alignItems: 'center', mt: 1 }}>
           <Tabs value={status} onChange={(_, v) => filter(setStatus)(v)} sx={{ flex: 1 }}>
             <Tab value="active" label={t('active')} />
             <Tab value="archived" label={t('archived')} />
           </Tabs>
           {!phone && (
-            <ToggleButtonGroup exclusive size="small" color="primary" value={view} onChange={(_, v: typeof view | null) => v && setView(v)}>
+            <ToggleButtonGroup exclusive size="small" color="primary" value={view} onChange={(_, v: typeof view | null) => { if (v) { setView(v); setPage(0); } }}>
               <ToggleButton value="list" aria-label={t('viewList')}><Icon name="list" fontSize="small" /></ToggleButton>
               <ToggleButton value="grid" aria-label={t('viewGrid')}><Icon name="grid" fontSize="small" /></ToggleButton>
             </ToggleButtonGroup>
@@ -153,9 +150,8 @@ export function Products({ online, start }: { online: boolean; start: ProductAct
           } />
         </Paper>
       )}
-      {total > 0 && (phone || view === 'grid'
-        ? <ProductGrid items={list.data!.items} onOpen={setOpen} phone={phone} />
-        : <ProductTable items={list.data!.items} onOpen={setOpen} />)}
+      {table && rows.data && rows.data.total > 0 && <VariantTable items={rows.data.items} online={online} onOpen={setOpen} />}
+      {!table && cards.data && cards.data.total > 0 && <ProductGrid items={cards.data.items} onOpen={setOpen} phone={phone} />}
       {total > PAGE_SIZE && (
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'center' }}>
           <Button disabled={page === 0} onClick={() => setPage(page - 1)}>{t('previous')}</Button>

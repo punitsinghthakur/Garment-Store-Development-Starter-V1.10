@@ -1,9 +1,19 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M03 in progress (v0.3.0-alpha.3, local branch `m03-purchase-stock`)**: PC review of the mobile trial done, waiting for owner review. Direct supplier receipt, batch and inventory balance, balanced payable journal foundation (F08/F09/F19 partial); no release or completed M03 claim.
+Current milestone: **M03 in progress (v0.3.0-alpha.4, local branch `m03-purchase-stock`)**: PC review of the mobile trial done, waiting for owner review. Direct supplier receipt, batch and inventory balance, balanced payable journal foundation (F08/F09/F19 partial); no release or completed M03 claim.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Owner request: product table and sizes (alpha.4, 2026-12-30)
+- [x] Built as described in ADR 0005: product table per variant, garment sizes and categories, GST % and low stock fields, stock and price history, PIN-locked dealer. Migrations 8 and 9.
+- [x] Results on the developer PC: verify 71 tests, lint, typecheck; e2e purchases, dealers, catalog (8), access (9), ui look (8), ui widths (4) pass. After the last label change, lint, typecheck and ui look were rerun. With 5,000 variants the table query took a median of 42 ms.
+- [x] Upgrade from the real alpha.3 program (database version 7) passed with 14 desktop checks.
+- [x] The setup EXE was run on this PC over the owner's alpha.3 trial shop: backup made, database version 9, 10 products kept. Synthetic products, one dealer and one receipt (DEMO-001) were added there and checked in the installed app.
+- Installer `artifacts/v0.3.0-alpha.4/GarmentStorePOC-Setup-0.3.0-alpha.4-x64.exe` (unsigned), SHA-256 `b10af4a08eff7bc9ca734b838ae0b441a6ee6323cb20ce3b4f4f75abd9e0048f`.
+- Owner decision 2026-12-30: the shop installed on this PC holds test data only, and agents may test in it. Its credentials are not recorded here.
+- [ ] Not Run: GitHub CI for these commits, `e2e -- --lan`, clean PC, 4 GB PC, Android, paper printer, USB scanner, camera.
+- Open: barcode label printing (M06), low stock alerts (M04), GST in bills (F22, accountant review).
 
 ## PC review of the mobile trial (alpha.3, 2026-12-30)
 Branch `m03-purchase-stock`, on top of `mobile-trial/m03-purchase-stock` (88cfa9e). Local commit, not pushed; GitHub CI Not Run for it.

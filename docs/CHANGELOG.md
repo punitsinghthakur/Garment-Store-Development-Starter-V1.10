@@ -23,7 +23,8 @@ Consolidated first persistent development package; code and hardware tests not s
 Earlier versions are historical chat decisions, not claimed to be existing saved releases. This baseline adds explicit conservative implementation decisions (read-only offline mobile mode, PIN grants, transaction and recovery rules) to make the project executable. Future revisions must preserve this document in history and record changes with user authorization.
 
 ## Application releases
-### Unreleased — after v0.3.0-alpha.3
+### v0.3.0-alpha.4 — 2026-12-30 — product table and garment sizes (local, unpublished)
+Owner request (ADR 0005): product table with one line per size and colour, showing purchase price, sale price (MRP), stock and status; fabric, HSN, GST %, low stock limit and PIN-locked dealer under the line; stock and price history. S to XXXL as buttons, waist sizes for jeans and trousers, ages for kids wear, numbers like 1, 2, 3 refused, sizes in shelf order. Ready-made garment categories and category buttons. CSV columns `gst` and `low_stock`. Migrations 8 and 9.
 Change password and dealer PIN forms show their rule instead of only disabling Save, and keep the new value when the current password was wrong. Reported by the owner on alpha.3.
 
 ### v0.3.0-alpha.3 — 2026-12-30 — M03 PC review (local, unpublished)

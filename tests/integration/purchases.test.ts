@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import type { ConfirmPurchase, Product, Supplier } from '@garment/contracts';
 import { TOKEN, addUser, paired, start, type Backend } from '../server';
 import { pinned, tempDir } from '../helpers';
+import { owner } from '../fixtures';
 
 const profile = { name: 'Trial Dealer', company: '', contactPerson: '', phone: '', whatsapp: '', email: '', address: '', gstRegistered: false, gstin: '', pan: '', paymentTermsDays: 30, creditLimitPaise: null };
 async function seed(b: Backend) {
@@ -76,4 +77,36 @@ test('purchase data stays admin-only; permitted stock reads contain no supplier 
   const admin=await addUser(b,'admin');
   expect((await admin.as('GET','/purchases')).status).toBe(200);
   expect((await b.desktop('GET','/inventory',undefined,TOKEN,'')).status).toBe(401);
+});
+
+test('the product table shows stock and last purchase price; the dealer needs the PIN each time', async () => {
+  const b=await start(), {receipt,first,second,supplier}=await seed(b);
+  const row=async(as=b.desktop as typeof b.desktop,q='TRIAL-L')=>(await as('GET','/variants?q='+q)).body;
+  expect(await row()).toMatchObject({total:1,products:1,items:[{product:'Trial Shirt',size:'L',color:'Blue',stock:0,costPaise:null,gstRate:null,productActive:true}]});
+  await b.desktop('POST','/purchases',receipt);
+  expect((await row()).items[0]).toMatchObject({stock:10,costPaise:50000,expectedCostPaise:null});
+  expect((await b.desktop('GET','/products')).body.items[0].stock).toBe(15);
+  expect((await b.desktop('GET',`/variants/${first.id}/movements`)).body).toMatchObject([{kind:'purchase',quantity:10}]);
+  const cashier=await addUser(b,'cashier'), manager=await addUser(b,'manager'), admin=await addUser(b,'admin');
+  for(const who of [cashier,manager]){
+    const seen=await who.as('GET','/variants');
+    expect(seen.status).toBe(200);
+    expect(JSON.stringify(seen.body)).not.toMatch(/cost|50000|60000|Trial Dealer|supplier/i);
+    expect(JSON.stringify((await who.as('GET',`/variants/${first.id}/movements`)).body)).not.toMatch(/cost|Trial Dealer|TRIAL-001/i);
+    expect((await who.as('POST',`/variants/${first.id}/dealers`,{pin:owner.pin})).status).toBe(403);
+  }
+  const ask=(pin:string)=>b.desktop('POST',`/variants/${first.id}/dealers`,{pin});
+  const shown=await ask(owner.pin);
+  expect(shown.status).toBe(200);
+  expect(shown.body).toMatchObject([{name:supplier.name,invoiceNumber:'TRIAL-001',quantity:10}]);
+  expect(JSON.stringify(shown.body)).not.toMatch(/cost/i);
+  expect((await admin.as('POST',`/variants/${first.id}/dealers`,{pin:owner.pin})).status).toBe(403);
+  for(let i=0;i<5;i++) expect((await ask('0000')).status).toBe(403);
+  expect((await ask(owner.pin)).status).toBe(429);
+  const actions=(await b.desktop('GET','/audit')).body.map((a:{action:string})=>a.action);
+  expect(actions).toContain('dealer.reveal');
+  expect(actions).toContain('pin.failed');
+  await b.desktop('PUT','/variants/'+second.id,{version:second.version,sku:second.sku,active:false});
+  expect((await b.desktop('GET','/variants')).body.total).toBe(1);
+  expect((await b.desktop('GET','/variants?status=archived')).body.items).toMatchObject([{sku:'TRIAL-XL',active:false,stock:5}]);
 });

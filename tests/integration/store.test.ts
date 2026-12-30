@@ -142,3 +142,14 @@ test('migration 5 repairs search keys of names corrected in v0.2.0', async () =>
   const store = await open(dir);
   expect(store.db.prepare('SELECT name_key FROM catalog_terms ORDER BY id').pluck().all()).toEqual(['shirts', 'शर्ट', 'école', 'xxl', 'xl']);
 });
+
+test('migration 8 puts old sizes in shelf order and merges nothing', async () => {
+  const dir = tempDir();
+  const old = await open(dir, migrations.slice(0, 7));
+  const put = old.db.prepare("INSERT INTO catalog_terms (id, kind, name, name_key, sort) VALUES (?, 'size', ?, lower(?), ?)");
+  ['XL', '34', '2XL', '3XL', 'xxxl', '2-3Y', 's', 'Free Size', '1'].forEach((name, i) => put.run(String(i), name, name, i));
+  old.close();
+  const store = await open(dir);
+  expect(store.db.prepare('SELECT name FROM catalog_terms ORDER BY sort, name').pluck().all())
+    .toEqual(['S', 'XL', 'XXL', 'XXXL', 'Free Size', '1', '34', '2-3Y', '3XL']);
+});

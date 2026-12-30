@@ -105,4 +105,5 @@ export const shortFingerprint = (hex: string) =>
 
 export * from './access';
 export * from './catalog';
+export * from './garments';
 export * from './purchase';
