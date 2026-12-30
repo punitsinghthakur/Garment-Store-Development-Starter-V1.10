@@ -71,7 +71,7 @@ function Main({ store, language, onSignOut, onDisconnect }: { store?: StoreProfi
   return (
     <AppShell items={pages.map((p): NavItem<Page> => ({ page: p, icon: icons[p], label: p }))} current={current} onNavigate={(p) => go(p)}
       store={store} user={user!} connection={connection} language={language} onAccount={() => go('settings', null, 'accountTab')} onSignOut={onSignOut}>
-      {canStock && (current==='home'||current==='stock') && <StockAlertsPanel key={current} home={current==='home'} online={online}/>}
+      {canStock && (current==='home'||current==='stock') && <StockAlertsPanel canManage={permissions.includes('stock.manage')} key={current} home={current==='home'} online={online}/>}
       {current === 'home' && <Home status={status.data} online={online} catalog={catalog} onProducts={(action) => go('products', action)} onBackups={() => go('settings', null, 'backups')} />}
       {current === 'products' && <Products key={visit.n} online={online} start={visit.action} />}
       {current === 'stock' && <Stock canManage={permissions.includes('stock.manage')} key={visit.n} online={online} canPurchase={canPurchase} canPay={permissions.includes('accounts.manage')} />}

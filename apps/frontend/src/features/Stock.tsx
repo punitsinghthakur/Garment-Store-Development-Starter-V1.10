@@ -1,7 +1,7 @@
 import { Checkbox, FormControlLabel, Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Tab, Tabs, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useRef, useState } from 'react';
-import { stockRuleSchema, invoiceLineTotal, orderSchema, type OrderPage, type OrderAction, type PurchaseOrder, confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
+import { type ReorderSuggestion, stockRuleSchema, invoiceLineTotal, orderSchema, type OrderPage, type OrderAction, type PurchaseOrder, confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
 import { PhotoPicker, ViewPhoto, type PhotoDraft } from './InvoicePhoto';
 import { DealerPayments, PaymentFields, blankPayment, paymentInput } from './DealerPayments';
 import { useT } from '../i18n';
@@ -25,10 +25,11 @@ function Pager({ page, total, setPage }: { page: number; total: number; setPage(
 const levels = {out:'levelOut',critical:'levelCritical',low:'levelLow',normal:'levelNormal',unset:'levelUnset'} as const;
 const tones = {out:'error',critical:'error',low:'warning',normal:'success',unset:'neutral'} as const;
 
-function RuleEditor({item,online,close}:{item:StockItem;online:boolean;close():void}) {
+function RuleEditor({items,online,close,saved}:{items:StockItem[];online:boolean;close():void;saved():void}) {
+  const item=items[0], bulk=items.length>1;
   const t=useT(), client=useQueryClient();
   const [values,setValues]=useState({
-    minimum:String(item.minimum??''),critical:String(item.critical??0),target:String(item.target??''),
+    minimum:bulk?'':String(item.minimum??''),critical:bulk?'0':String(item.critical??0),target:bulk?'':String(item.target??''),
   });
   const fields={minimum:'ruleMin',critical:'ruleCritical',target:'ruleTarget'} as const;
   const limits=Object.fromEntries(Object.entries(values).map(([key,value])=>[key,/^\d+$/.test(value)?Number(value):null]));
@@ -38,22 +39,26 @@ function RuleEditor({item,online,close}:{item:StockItem;online:boolean;close():v
     mutationFn:async(reset:boolean)=>{
       if(!online) throw new Error(t('offline'));
       const body=stockRuleSchema.parse({version:item.ruleVersion,limits:reset?null:limits});
+      if(bulk) return platform.request('PUT','/inventory/rules',{
+        variants:items.map(v=>({id:v.variantId,version:v.ruleVersion})),limits:body.limits,
+      });
       return platform.request('PUT','/inventory/'+item.variantId+'/rule',body);
     },
     onSettled:()=>client.invalidateQueries({queryKey:['inventory']}),
-    onSuccess:close,
+    onSuccess:saved,
   });
   const locked=!online||save.isPending;
   return <Dialog open fullWidth maxWidth="xs" onClose={()=>{if(!save.isPending)close();}}>
-    <DialogTitle>{t('ruleTitle')}</DialogTitle>
+    <DialogTitle>{t(bulk?'bulkLimits':'ruleTitle')}{bulk&&' · '+items.length}</DialogTitle>
     <DialogContent><Stack spacing={2}>
-      <Typography sx={{overflowWrap:'anywhere'}}>{label(item)}</Typography>
+      {bulk&&<Alert severity="warning">{t('bulkHint')}</Alert>}
+      <Box sx={{maxHeight:125,overflow:'auto'}}>{items.map(v=><Typography key={v.variantId} sx={{overflowWrap:'anywhere'}}>{label(v)}</Typography>)}</Box>
       <Typography variant="body2" color="textSecondary">{t('ruleHint')}</Typography>
       {(['minimum','critical','target'] as const).map(key=><TextField key={key} required disabled={save.isPending}
         label={t(fields[key])} value={values[key]} slotProps={{htmlInput:{inputMode:'numeric',maxLength:6}}}
         onChange={e=>setValues({...values,[key]:e.target.value})}/>)}
       <ErrorBanner error={save.error}/>
-      {item.target!==null&&<Button disabled={locked} onClick={()=>save.mutate(true)}>{t('ruleReset')}</Button>}
+      {!bulk&&item.target!==null&&<Button disabled={locked} onClick={()=>save.mutate(true)}>{t('ruleReset')}</Button>}
     </Stack></DialogContent>
     <DialogActions>
       <Button disabled={save.isPending} onClick={close}>{t('cancel')}</Button>
@@ -62,11 +67,40 @@ function RuleEditor({item,online,close}:{item:StockItem;online:boolean;close():v
   </Dialog>;
 }
 
-function StockList({online,canManage}:{online:boolean;canManage:boolean}) {
+function Reorder({item,online,close,saved}:{item:StockItem;online:boolean;close():void;saved():void}) {
+  const t=useT();
+  const [qty,setQty]=useState(0);
+  const info=useQuery({
+    queryKey:['reorder',item.variantId],enabled:online&&!qty,
+    queryFn:()=>platform.request('GET','/inventory/'+item.variantId+'/reorder') as Promise<ReorderSuggestion>,
+  });
+  const data=info.data;
+  if(qty) return <ReceiptEditor draft online={online} canPay={false} onClose={close} onSaved={saved}
+    initialLine={{variant:item,qty:String(qty),cost:''}}/>;
+  return <Dialog open fullWidth maxWidth="xs" onClose={close}>
+    <DialogTitle>{t('reorderStock')}</DialogTitle>
+    <DialogContent><Stack spacing={1.5}>
+      <Typography sx={{overflowWrap:'anywhere',fontWeight:700}}>{label(item)}</Typography>
+      {!online?<Alert severity="warning">{t('offline')}</Alert>:info.error?<ErrorBanner error={info.error} onRetry={()=>void info.refetch()}/>:!data?<Loading/>:<>
+        <Typography>{t('ruleTarget')} {data.target} · {t('availableStock')} {data.available} · {t('incomingStock')} {data.incoming}</Typography>
+        <Typography variant="h2">{t('suggestedStock')} · {data.suggested}</Typography>
+        <Typography variant="body2" color="textSecondary">{t('reorderHint')}</Typography>
+      </>}
+    </Stack></DialogContent>
+    <DialogActions>
+      <Button onClick={close}>{t('cancel')}</Button>
+      <Button variant="contained" disabled={!online||info.isFetching||!!info.error||!data?.suggested} onClick={()=>setQty(data!.suggested)}>{t('startReorder')}</Button>
+    </DialogActions>
+  </Dialog>;
+}
+
+function StockList({online,canManage,canPurchase,orders}:{online:boolean;canManage:boolean;canPurchase:boolean;orders():void}) {
   const t = useT();
   const [q, setQ] = useState(''), [page, setPage] = useState(0);
   const [attention,setAttention]=useState(false);
-  const [editing,setEditing]=useState<StockItem>();
+  const [editing,setEditing]=useState<StockItem[]>();
+  const [selected,setSelected]=useState<StockItem[]>();
+  const [reorder,setReorder]=useState<StockItem>();
   const params = query(useDeferredValue(q), page)+(attention?'&attention=1':'');
   const stock = useQuery({ queryKey: ['inventory', params], queryFn: () => platform.request('GET', '/inventory?' + params) as Promise<StockPage>, placeholderData: keepPreviousData });
   const items = stock.data?.items ?? [];
@@ -74,11 +108,22 @@ function StockList({online,canManage}:{online:boolean;canManage:boolean}) {
     <Stack spacing={2} sx={{ minWidth: 0 }}>
       <TextField fullWidth size="small" label={t('stockSearch')} value={q} onChange={e => { setQ(e.target.value); setPage(0); }} />
       <FormControlLabel label={t('ruleFilter')} control={<Checkbox checked={attention} onChange={e=>{setAttention(e.target.checked);setPage(0);}}/>}/>
+      {canManage&&<Stack direction="row" sx={{gap:1,flexWrap:'wrap'}}>
+        {selected?<>
+          <Button variant="contained" disabled={!selected.length||!online} onClick={()=>setEditing(selected)}>{t('applyLimits')} · {selected.length}</Button>
+          <Button onClick={()=>setSelected(undefined)}>{t('cancel')}</Button>
+        </>:<Button variant="outlined" disabled={!online||!items.length} onClick={()=>setSelected([])}>{t('bulkLimits')}</Button>}
+      </Stack>}
       <ErrorBanner error={stock.error} onRetry={() => { void stock.refetch(); }} />
       {stock.isPending ? <Loading /> : stock.error && !items.length ? null : !items.length ? <Empty icon="products" text={t(attention?'ruleEmpty':'stockEmpty')} /> :
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'repeat(2,minmax(0,1fr))' }, gap: 1.5 }}>
           {items.map(v => <Box key={v.variantId} data-testid="stock-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, minWidth: 0 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+              {selected&&canManage&&v.receivable&&<Checkbox
+                slotProps={{input:{'aria-label':t('chooseStock')+' '+v.sku}}}
+                checked={selected.some(i=>i.variantId===v.variantId)}
+                disabled={stock.isPlaceholderData||(selected.length>=STOCK_PAGE_SIZE&&!selected.some(i=>i.variantId===v.variantId))}
+                onChange={e=>setSelected(e.target.checked?[...selected,v]:selected.filter(i=>i.variantId!==v.variantId))}/>}
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{v.productName}</Typography>
                 <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{[v.sku, v.size, v.color].filter(Boolean).join(' · ')}</Typography>
@@ -95,18 +140,22 @@ function StockList({online,canManage}:{online:boolean;canManage:boolean}) {
                 {t(v.target===null?'ruleProduct':'ruleMin')} {v.minimum}
                 {v.target!==null&&<> · {t('ruleCritical')} {v.critical} · {t('ruleTarget')} {v.target}</>}
               </Typography>}
-              {canManage&&v.receivable&&<Button size="small" sx={{ml:'auto'}} disabled={!online||stock.isPlaceholderData}
-                onClick={()=>setEditing(v)}>{t('ruleTitle')}</Button>}
+              {!selected&&canPurchase&&v.receivable&&v.target!==null&&v.available<v.target&&<Button size="small"
+                disabled={!online||stock.isPlaceholderData} onClick={()=>setReorder(v)}>{t('reorderStock')}</Button>}
+              {!selected&&canManage&&v.receivable&&<Button size="small" sx={{ml:'auto'}} disabled={!online||stock.isPlaceholderData}
+                onClick={()=>setEditing([v])}>{t('ruleTitle')}</Button>}
             </Stack>
           </Box>)}
         </Box>}
-      {editing&&canManage&&<RuleEditor item={editing} online={online} close={()=>setEditing(undefined)}/>}
+      {editing&&canManage&&<RuleEditor items={editing} online={online} close={()=>setEditing(undefined)}
+        saved={()=>{setEditing(undefined);setSelected(undefined);}}/>}
+      {reorder&&canPurchase&&<Reorder item={reorder} online={online} close={()=>setReorder(undefined)} saved={orders}/>}
       <Pager page={page} total={stock.data?.total ?? 0} setPage={setPage} />
     </Stack>
   </Section>;
 }
 
-function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay, receipt }: { receipt?:PurchaseReceipt; canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
+function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay, receipt, initialLine }: { initialLine?:DraftLine; receipt?:PurchaseReceipt; canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
   const t = useT(), theme = useTheme(), narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const client = useQueryClient();
   const [defer,setDefer]=useState(false);
@@ -115,7 +164,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay, receipt
   const [supplier, setSupplier] = useState<Supplier | null>(null);
   const [supplierQ, setSupplierQ] = useState(''), [variantQ, setVariantQ] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState(''), [invoiceDate, setInvoiceDate] = useState(today);
-  const [lines, setLines] = useState<DraftLine[]>(() => receipt ? receipt.lines.filter(l=>l.quantity>0).map(l=>({
+  const [lines, setLines] = useState<DraftLine[]>(() => initialLine?[initialLine]:receipt ? receipt.lines.filter(l=>l.quantity>0).map(l=>({
     variant:l,qty:String(l.quantity),cost:(l.unitCostPaise/100).toFixed(2),bonus:String(l.bonus??0),
   })) : order?.lines.filter(l => l.quantity > l.received).map(l => ({
     variant:l, limit:l.quantity-l.received, qty:'', cost:(l.unitCostPaise/100).toFixed(2),
@@ -398,6 +447,6 @@ export function Stock({ online, canPurchase, canPay, canManage }: { canManage:bo
     {canPurchase&&<Tabs value={tab} onChange={(_,v:'inventory'|'purchase'|'orders')=>setTab(v)} aria-label={t('stock')} variant="fullWidth">
       <Tab value="inventory" label={t('stockBalance')}/><Tab value="purchase" label={t('purchases')}/><Tab value="orders" label={t('poTab')}/>
     </Tabs>}
-    {tab==='orders'&&canPurchase?<Orders canPay={canPay} online={online}/>:tab==='purchase'&&canPurchase?<PurchaseList canPay={canPay} online={online}/>:<StockList online={online} canManage={canManage}/>}
+    {tab==='orders'&&canPurchase?<Orders canPay={canPay} online={online}/>:tab==='purchase'&&canPurchase?<PurchaseList canPay={canPay} online={online}/>:<StockList online={online} canManage={canManage} canPurchase={canPurchase} orders={()=>setTab('orders')}/>}
   </Stack>;
 }

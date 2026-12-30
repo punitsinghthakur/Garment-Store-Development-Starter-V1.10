@@ -55,6 +55,6 @@ Keep the trusted offline installer alongside your backups. Run that same version
 
 ## Getting the installer
 - On this PC: `npm run package`, then open `artifacts/v<version>/`.
-- From GitHub: every push runs the *Windows installer* workflow. Open Actions, choose the run, and download `GarmentStore-Windows-Installer` under Artifacts. It is kept for 7 days.
+- GitHub runs automated CI on pushes and pull requests. The *Windows installer* workflow runs when a branch push changes `apps/desktop/package.json`, on `v*` tags or on manual dispatch. Open Actions, choose the run, and download `GarmentStore-Windows-Installer` under Artifacts. It is kept for 7 days.
 
 All generated files, tools and caches stay inside this folder in git-ignored directories.
