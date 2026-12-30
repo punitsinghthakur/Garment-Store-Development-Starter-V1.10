@@ -4,7 +4,8 @@
 - Added F34/T31. Keep same-version offline Windows repair as a permanent release requirement. The existing one-click Setup restored a damaged application archive on the test PC without a manual uninstall. Added a disposable regression case to the installer suite and bilingual recovery instructions to README.
 - Program repair preserves the separate shop data directory. A damaged database needs verified backup recovery.
 
-## 2026-12-30 — v0.3.0-alpha.6 (local, unpublished)
+## 2026-12-30 — v0.3.0-alpha.6 (branch build, unreleased)
+- Commit 54102e2 on m03-purchase-stock passed GitHub CI 52719289864 and Windows installer build 52719290144. Screenshot and installer artifacts available at verification time.
 - M03/F08/F09/F18/F19/F22. Migration 11 adds line amounts in paise, HSN snapshots, bonus quantities and invoice-linked supplier payments. The receipt and initial payment commit together. Later payments have independent request IDs and balanced journal entries.
 - Stock → Purchases → Receipt details shows the original bill, paid amount, invoice balance, recording form and dealer statement. Bank and UPI entries require a reference. No funds are transferred.
 - Enter line discount, freight and GST amounts from the invoice. The trial includes all tax in gross inventory value pending accountant review. No automatic rates or input tax credit. Excess payments are blocked until advances are supported.
