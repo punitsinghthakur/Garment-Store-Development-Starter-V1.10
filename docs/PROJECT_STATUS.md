@@ -13,7 +13,8 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] UI (9) and dealers passed. Catalog initially timed out waiting for the English field while setup was in Hindi. Updated the test helper to wait for the language control or English form, then verify the switch. Catalog (8), access (9) and lint passed on retry.
 - [x] Unpacked alpha.7 → alpha.8 passed 14 desktop checks and pre-migration backup. Unsigned `artifacts/v0.3.0-alpha.8/GarmentStorePOC-Setup-0.3.0-alpha.8-x64.exe` SHA-256 verified `52fc426e59e302340b6460cda945e2600e26451d0fd3476b5ca04362f7d2ec95`.
 - [x] Verified test shop backup and installed on the authorized PC. Existing login screen opened, schema 13 integrity and foreign keys passed, 10 products, one receipt, one dealer and one user retained. Installed EXE passed purchases E2E again with a temporary synthetic shop.
-- [ ] Not Run on alpha.8: GitHub CI, LAN pairing, physical Android, scanner, camera, paper printer, clean or 4 GB PC, accountant review.
+- [x] GitHub 92a8601 passed CI 52753306159 on 2026-12-30. All seven jobs passed, including 76 tests and full refusal with 100 pending. Dealer and purchase screenshots uploaded. Windows installer run 52753306165 passed, artifact 18241687894. Build log EXE SHA-256 27af704ba9beaed32c0df52a8a625a1ad21d86d64ba7d2ec617cb91a76ca6de2. This CI binary was not installed. The PC checks above used the local build.
+- [ ] Not Run on alpha.8: LAN pairing, physical Android, scanner, camera, paper printer, clean or 4 GB PC, accountant review.
 - [ ] Owner PC review before continuing. Check delivery outcomes, rejection reason, remaining order quantity and dealer balance. Multiple attachments, separate invoicing, advances and reversals remain outside this trial.
 
 ## Invoice photos and rejected pieces (alpha.7, 2026-12-30)

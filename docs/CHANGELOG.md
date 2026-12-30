@@ -1,6 +1,7 @@
 # Documentation and application changelog
 
-## 2026-12-30 — v0.3.0-alpha.8 (local, unpublished)
+## 2026-12-30 — v0.3.0-alpha.8 (branch build, unreleased)
+- GitHub CI 52753306159 and Windows installer 52753306165 passed on 92a8601.
 - M03/F08, migration 13. A delivery can have fully rejected variants or be refused in full. Rejection records keep the dealer, reference, date, order link, variant snapshots, reasons and optional photo. Only accepted items post to inventory and supplier accounts.
 - The purchase history distinguishes partial and full rejection. Use a distinct delivery reference for a full rejection, then the actual supplier invoice on replacement. Each reference must be unique per dealer.
 - Fixed repeated rupee symbols in receipt details.
