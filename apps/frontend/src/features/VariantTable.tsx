@@ -101,7 +101,7 @@ export function HistoryDialog({ v, onClose }: { v: VariantListItem; onClose(): v
           <ErrorBanner error={stock.error} />
           {stock.isPending ? <Loading rows={2} /> : stock.data?.length === 0 ? <Typography color="textSecondary">{t('stockHistoryEmpty')}</Typography> : (
             <Table size="small"><TableBody>
-              {stock.data?.map((m) => <TableRow key={m.id} data-testid="movement"><TableCell>{new Date(m.at).toLocaleString()}</TableCell><TableCell>{m.kind === 'purchase' ? t('purchases') : m.kind}</TableCell><TableCell align="right" sx={{ fontWeight: 700 }}>{m.quantity > 0 ? '+' : ''}{m.quantity}</TableCell></TableRow>)}
+              {stock.data?.map((m) => <TableRow key={m.id} data-testid="movement"><TableCell>{new Date(m.at).toLocaleString()}</TableCell><TableCell>{m.kind === 'purchase' ? t('purchases') : m.kind === 'count' ? t('countTitle') : m.kind}</TableCell><TableCell align="right" sx={{ fontWeight: 700 }}>{m.quantity > 0 ? '+' : ''}{m.quantity}</TableCell></TableRow>)}
             </TableBody></Table>
           )}
           {canPrice && <Typography variant="h3">{t('history')}</Typography>}
@@ -116,6 +116,9 @@ export function HistoryDialog({ v, onClose }: { v: VariantListItem; onClose(): v
     </Dialog>
   );
 }
+
+/** Edit and history stay in view when the table is wider than the window. */
+const actions = { position: 'sticky', right: 0, whiteSpace: 'nowrap', bgcolor: 'background.paper' } as const;
 
 /** One line per size and colour; the less used facts open under the line. */
 export function VariantTable({ items, online, onOpen }: { items: VariantListItem[]; online: boolean; onOpen(productId: string): void }) {
@@ -135,7 +138,7 @@ export function VariantTable({ items, online, onOpen }: { items: VariantListItem
           <TableHead><TableRow>
             <TableCell padding="checkbox" /><TableCell>{t('skuBarcode')}</TableCell><TableCell>{t('productName')}</TableCell><TableCell>{t('category')}</TableCell><TableCell>{t('brand')}</TableCell>
             <TableCell>{t('size')}</TableCell><TableCell>{t('color')}</TableCell>{showCost && <TableCell align="right">{t('purchasePrice')}</TableCell>}<TableCell align="right">{t('saleMrp')}</TableCell>
-            <TableCell align="right">{t('stock')}</TableCell><TableCell>{t('status')}</TableCell><TableCell />
+            <TableCell align="right">{t('stock')}</TableCell><TableCell>{t('status')}</TableCell><TableCell sx={actions} />
           </TableRow></TableHead>
           <TableBody>
             {items.map((v) => {
@@ -170,7 +173,7 @@ export function VariantTable({ items, online, onOpen }: { items: VariantListItem
                     </TableCell>
                     <TableCell align="right" data-testid="stock"><StockCell v={v} /></TableCell>
                     <TableCell><StatusChip tone={forSale ? 'success' : 'neutral'} label={t(forSale ? 'active' : 'archived')} /></TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                    <TableCell data-testid="row-actions" sx={actions}>
                       {canEdit && <Tooltip title={t('edit')}><span><IconButton size="small" aria-label={`${t('edit')} ${v.sku}`} disabled={!online} onClick={() => setEditing(v.id)}><Icon name="edit" fontSize="small" /></IconButton></span></Tooltip>}
                       <Tooltip title={t('viewHistory')}><IconButton size="small" aria-label={`${t('viewHistory')} ${v.sku}`} onClick={() => setHistory(v)}><Icon name="history" fontSize="small" /></IconButton></Tooltip>
                     </TableCell>

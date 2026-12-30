@@ -16,6 +16,7 @@ try {
   await setup(page);
   await nav(page, 'Products');
   await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByText('Choose, or type your own', { exact: true }).waitFor();
   await page.getByLabel('Product name').fill('ऑक्सफ़ोर्ड शर्ट');
   await page.getByLabel('Category', { exact: true }).fill('Jea');
   await page.getByRole('option', { name: 'Jeans', exact: true }).click();

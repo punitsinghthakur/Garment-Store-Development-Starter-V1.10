@@ -1,5 +1,6 @@
 // Upgrade without touching an installed app: the old release's unpacked program makes a shop in a temporary
 // folder, then the new one opens the same data. Usage: node tests/e2e/upgrade.mjs <old.exe> <new.exe>
+import Database from 'better-sqlite3';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,6 +18,16 @@ try {
   await setup(page);
   await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Upgrade survivor', quantity: 7 });
   const from = (await api(page, 'GET', '/status')).body.schemaVersion;
+  let variantId;
+  if (from===17) {
+    const dealer=await api(page,'POST','/suppliers',{requestId:crypto.randomUUID(),profile:{name:'Upgrade Dealer',company:'',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
+    assert.equal(dealer.status,201);
+    const product=await api(page,'POST','/products',{requestId:crypto.randomUUID(),product:{name:'Upgrade Jacket',category:'Jackets',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'M',color:'Red',sku:'UPGRADE-M',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
+    assert.equal(product.status,201);
+    variantId=product.body.variants[0].id;
+    const receipt=await api(page,'POST','/purchases',{requestId:crypto.randomUUID(),supplierId:dealer.body.id,invoiceNumber:'UPGRADE-1',invoiceDate:'2025-01-01',lines:[{variantId,quantity:7,unitCostPaise:50000}]});
+    assert.equal(receipt.status,201);
+  }
   await quit(app);
   app = null;
   console.log(`PASS old program made a shop with database version ${from}`);
@@ -24,6 +35,18 @@ try {
   assert.equal(r.status, 0);
   assert(fs.readdirSync(path.join(dataRoot, 'data/backups')).some((b) => b.includes('pre-migration') && b.endsWith('.sqlite')));
   console.log('PASS the new program backed the old database up before changing it');
+  if (variantId) {
+    const db=new Database(path.join(dataRoot,'data','store.sqlite'),{readonly:true,fileMustExist:true});
+    try {
+      assert.deepEqual(db.pragma('foreign_key_check'),[]);
+      assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
+      assert.deepEqual(db.prepare(`SELECT m.id,m.quantity,m.source_type,b.available_quantity AS batch,i.available_quantity AS balance
+        FROM stock_movements m JOIN purchase_batches b ON b.id=m.batch_id JOIN inventory_balances i
+        ON i.variant_id=m.variant_id AND i.store_id=m.store_id WHERE m.variant_id=?`).all(variantId),
+        [{id:1,quantity:7,source_type:'purchase',batch:7,balance:7}]);
+      console.log('PASS existing receipt, movement ID, batch and quantity survived migration and restore');
+    } finally { db.close(); }
+  }
   console.log('UPGRADE ALL PASS');
 } finally {
   await app?.close().catch(() => {});

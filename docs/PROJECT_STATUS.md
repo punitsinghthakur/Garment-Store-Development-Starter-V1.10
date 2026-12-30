@@ -8,7 +8,14 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 ## Category rules and physical counts (v0.4.0-alpha.4, 2026-12-30)
 - [x] F09/F10 migration 18. Variant limits take precedence over the product minimum, then category defaults. Alert, inventory and reorder queries share the same rules. Stock managers can compare sellable stock against movement and batch totals. Count history includes unchanged counts. Stale counts, inconsistent balances and variances on uninvoiced receipts are rejected.
 - [x] API checkpoint with Node 24. Purchase integration suite passed 20/20 and typecheck passed. Tests cover permission denial, category precedence, conflicting counts, retry, rollback, immutable records, weighted valuation, FIFO and restart.
-- [ ] UI and grouped installer checks pending.
+- [x] Stock → Inventory has [category limits](screenshots/v0.4.0-alpha.4/category-limits.png) and a physical count per variant with [review before posting](screenshots/v0.4.0-alpha.4/shortage-review-phone.png), [surplus entry](screenshots/v0.4.0-alpha.4/surplus-count.png) and the [last 10 counts](screenshots/v0.4.0-alpha.4/count-history.png).
+- [x] The first local build failed typecheck: the new `categoryHint` text overwrote the hint of the same name in the product form. Renamed, installer rebuilt, and catalog E2E now checks the product form hint. The earlier build with SHA-256 starting `1215f4dd` was replaced.
+- [x] Fixed a known alpha.4 (v0.3.0) flaw: Edit and History stay [in view in a small window](screenshots/v0.4.0-alpha.4/product-actions-small-window.png). UI E2E checks this at every tested width that shows the table.
+- [x] Final source on Node 24: 87/87 tests in 10 files, lint and typecheck. UI look and widths (Hindi and English, 360–1920 px), dealers, catalog (8 including 5,000 variants) and access (9) passed. Purchases E2E passed on the packaged program, including counts 5 → 3 → 11 and a matching count.
+- [x] Unpacked v0.4.0-alpha.3 → alpha.4 passed 14 desktop checks and pre-migration backup. An existing receipt kept its movement ID, batch and quantity through migration 18 and a restore, with integrity and foreign keys clean.
+- [x] One local unsigned installer for the group: `artifacts/v0.4.0-alpha.4/GarmentStorePOC-Setup-0.4.0-alpha.4-x64.exe`, SHA-256 `ee8650730402896c8ebbcff6e3ebe750ab8ce41c0857e9511e6e10b34d1a202f`.
+- [ ] Not Run for alpha.4 — installer execution on the owner PC (alpha.2 is installed and was open), GitHub CI and installer (not pushed), physical Android/LAN, barcode hardware, camera, paper printer, clean/4 GB PC and accountant review.
+- [ ] Owner PC review of M04. Open M04 scope: stock buckets other than sellable, and dead stock.
 
 ## Stock controls and reorder drafts (v0.4.0-alpha.3, 2026-12-30)
 - [x] Migration 17 and F10/F24 API checkpoint. Node 24 `scripts/verify.mjs test tests/integration/purchases.test.ts` passed 17/17, including permissions, clock boundaries, snooze and resume, stale writes, atomic bulk rules and expected receipts. No installer for this checkpoint.

@@ -148,6 +148,12 @@ try {
     await nav(page, word('Products', 'प्रोडक्ट'));
     await page.getByTestId('product').nth(9).waitFor();
     await noOverflow(`products ${label}`);
+    const actions = page.getByTestId('row-actions').first();
+    if (await actions.count()) {
+      const box = await actions.boundingBox();
+      const width = await page.evaluate(() => document.documentElement.clientWidth);
+      assert(box.x >= 0 && box.x + box.width <= width, `edit and history are off screen at ${label}`);
+    }
     await shot(`products-${label}`);
     await page.getByRole('button', { name: items[1].name }).first().click();
     await page.getByTestId('variant').first().waitFor();

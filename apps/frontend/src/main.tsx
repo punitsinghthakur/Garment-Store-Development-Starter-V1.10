@@ -74,7 +74,7 @@ function Main({ store, language, onSignOut, onDisconnect }: { store?: StoreProfi
       {canStock && (current==='home'||current==='stock') && <StockAlertsPanel canManage={permissions.includes('stock.manage')} key={current} home={current==='home'} online={online}/>}
       {current === 'home' && <Home status={status.data} online={online} catalog={catalog} onProducts={(action) => go('products', action)} onBackups={() => go('settings', null, 'backups')} />}
       {current === 'products' && <Products key={visit.n} online={online} start={visit.action} />}
-      {current === 'stock' && <Stock canManage={permissions.includes('stock.manage')} key={visit.n} online={online} canPurchase={canPurchase} canPay={permissions.includes('accounts.manage')} />}
+      {current === 'stock' && <Stock canPrice={permissions.includes('cost.view')} canManage={permissions.includes('stock.manage')} key={visit.n} online={online} canPurchase={canPurchase} canPay={permissions.includes('accounts.manage')} />}
       {current === 'dealers' && <Dealers key={visit.n} online={online} />}
       {current === 'test' && <Samples online={online} />}
       {current === 'settings' && <Settings key={visit.n} start={visit.tab} />}
