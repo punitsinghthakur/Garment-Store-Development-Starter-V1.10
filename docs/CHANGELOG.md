@@ -1,6 +1,11 @@
 # Documentation and application changelog
 
+## 2026-12-30 — v0.4.0-alpha.1 (branch build, unreleased)
+- Started M04 after owner PC review. F10 migration 15 records versioned stock limits per store and variant. Users with stock.manage can set minimum, critical and target quantities or restore the product setting.
+- Inventory displays availability and a text status per size and colour. Filter to low, critical and out-of-stock variants. Replenishment updates the list. Scheduled alerts are pending.
+
 ## 2026-12-30 — v0.3.0-alpha.9 (branch build, unreleased)
+- GitHub CI 52762146781 and Windows installer 52762146790 passed on 86d9538.
 - M03/F08 and F19, migration 14. Choose **Receive now, add invoice later** to record stock at estimated rates. Open the receipt and choose **Add supplier invoice** to enter actual rates, charges, an optional photo and payment.
 - Each delivery accepts one invoice. The dealer, accepted variants, quantities and bonuses stay fixed. Original delivery details remain searchable. The journal clears the estimate and posts the actual payable without adding pieces again.
 

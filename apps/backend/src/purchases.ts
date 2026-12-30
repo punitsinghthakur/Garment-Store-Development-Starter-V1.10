@@ -1,17 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { decode } from 'jpeg-js';
-import { INVOICE_PHOTO_PREFIX, type InvoicePhoto, STOCK_PAGE_SIZE, invoiceLineTotal, type PayInvoice, type DealerLedger, type NewOrder, type OrderAction, type OrderPage, type PurchaseOrder, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
+import { INVOICE_PHOTO_PREFIX, type InvoicePhoto, STOCK_PAGE_SIZE, invoiceLineTotal, type PayInvoice, type DealerLedger, type NewOrder, type OrderAction, type OrderPage, type PurchaseOrder, type ConfirmPurchase, type PurchaseLine, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type StockRule, type StockItem, type StockPage, type stockQuerySchema } from '@garment/contracts';
 import type { z } from 'zod';
 import type { Store } from './store';
 
 type Query = z.infer<typeof stockQuerySchema>;
-type VariantRow = Omit<StockItem, 'receivable'> & { receivable: number };
-const variantSelect = `SELECT v.id AS variantId, p.name AS productName, v.sku, coalesce(sz.name,'') AS size,
+type VariantRow = Pick<StockItem,'variantId'|'productName'|'sku'|'size'|'color'|'available'> & { receivable: number };
+const variantFields = `v.id AS variantId, p.name AS productName, v.sku, coalesce(sz.name,'') AS size,
   coalesce(cl.name,'') AS color, coalesce(b.available_quantity,0) AS available,
   (v.active=1 AND p.active=1) AS receivable FROM variants v JOIN products p ON p.id=v.product_id
   LEFT JOIN catalog_terms sz ON sz.id=v.size_id LEFT JOIN catalog_terms cl ON cl.id=v.color_id
   LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.store_id=?`;
+const variantSelect = `SELECT ${variantFields}`;
 const purchaseSelect = `SELECT id, awaiting_invoice AS awaitingInvoice,delivery_ref AS deliveryRef,delivery_date AS deliveryDate,estimate_paise AS estimatePaise, supplier_id AS supplierId, supplier_name AS supplierName, invoice_number AS invoiceNumber,
   invoice_date AS invoiceDate, received_at AS receivedAt, total_paise AS totalPaise, quantity,
   (SELECT coalesce(sum(j.debit_paise),0) FROM supplier_payments m
@@ -46,17 +47,40 @@ export class PurchaseService {
     if (typeof id !== 'string') throw new ForbiddenException();
     return id;
   }
-  stock(q: Query, userId: string): StockPage {
+  setRule(id:string, input:StockRule, userId:string, actor:string) {
+    const storeId=this.storeId(userId);
+    return this.db.transaction(()=>{
+      const variant=this.db.prepare(variantSelect+' WHERE v.id=?').get(storeId,id) as VariantRow|undefined;
+      if (!variant?.receivable) throw new NotFoundException('Active variant required');
+      const previous=this.db.prepare('SELECT version,minimum,critical,target FROM stock_rules WHERE store_id=? AND variant_id=? ORDER BY version DESC LIMIT 1')
+        .get(storeId,id) as {version:number;minimum:number|null;critical:number|null;target:number|null}|undefined;
+      const {minimum=null,critical=null,target=null}=input.limits??{};
+      const version=previous?.version??0;
+      if (previous && previous.minimum===minimum && previous.critical===critical && previous.target===target)
+        return {version};
+      if (version!==input.version) throw new ConflictException('Stock limits changed. Reopen the form.');
+      this.db.prepare('INSERT INTO stock_rules VALUES(?,?,?,?,?,?,?,?)')
+        .run(storeId,id,version+1,minimum,critical,target,actor,new Date().toISOString());
+      this.store.audit(actor,'stock.rule',id);
+      return {version:version+1};
+    })();
+  }
+  stock(q: Query & {attention?:'1'}, userId: string): StockPage {
     const storeId = this.storeId(userId);
     const where = ` WHERE ((v.active=1 AND p.active=1) OR coalesce(b.available_quantity,0)>0)
       AND (?='' OR instr(lower(p.name),lower(?))>0 OR instr(lower(v.sku),lower(?))>0
       OR instr(lower(coalesce(sz.name,'')),lower(?))>0 OR instr(lower(coalesce(cl.name,'')),lower(?))>0
       OR EXISTS (SELECT 1 FROM barcodes bc WHERE bc.variant_id=v.id AND instr(bc.code,?)>0))`;
-    const params = [storeId, ...Array(6).fill(q.q)];
-    const total = this.db.prepare('SELECT count(*) FROM (' + variantSelect + where + ')').pluck().get(...params) as number;
-    const rows = this.db.prepare(variantSelect + where + ' ORDER BY p.name COLLATE NOCASE,p.id,cl.name,sz.sort,sz.name,v.sku LIMIT ? OFFSET ?')
-      .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as VariantRow[];
-    return { total, items: rows.map(r => ({ ...r, receivable: !!r.receivable })) };
+    const limits = ` LEFT JOIN stock_rules r ON r.rowid=(
+      SELECT rowid FROM stock_rules WHERE store_id=? AND variant_id=v.id ORDER BY version DESC LIMIT 1)`;
+    const filter = q.attention ? ' AND (coalesce(b.available_quantity,0)=0 OR b.available_quantity<coalesce(r.minimum,p.low_stock))' : '';
+    const fields = `coalesce(r.version,0) AS ruleVersion,coalesce(r.minimum,p.low_stock) AS minimum,r.critical,r.target,`;
+    const base = `SELECT ${fields}${variantFields}` + limits + where + filter;
+    const params = [storeId,storeId, ...Array(6).fill(q.q)];
+    const total = this.db.prepare('SELECT count(*) FROM (' + base + ')').pluck().get(...params) as number;
+    const rows = this.db.prepare(base + ' ORDER BY p.name COLLATE NOCASE,p.id,cl.name,sz.sort,sz.name,v.sku LIMIT ? OFFSET ?')
+      .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as (VariantRow & Pick<StockItem,'ruleVersion'|'minimum'|'critical'|'target'>)[];
+    return { total, items: rows.map(r => ({ ...r, receivable: !!r.receivable, level: !r.available ? "out" : r.minimum===null ? "unset" : r.available<=(r.critical??0) ? "critical" : r.available<r.minimum ? "low" : "normal" })) };
   }
   list(q: Query, userId: string): PurchasePage {
     const where = " WHERE store_id=? AND (?='' OR instr(lower(invoice_number),lower(?))>0 OR instr(lower(supplier_name),lower(?))>0 OR instr(lower(delivery_ref),lower(?))>0)";

@@ -7,7 +7,17 @@ export const stockQuerySchema = z.object({
   q: z.string().trim().max(120).default(''),
   page: z.coerce.number().int().min(0).max(100_000).default(0),
 });
+export const inventoryQuerySchema = stockQuerySchema.extend({ attention: z.literal('1').optional() });
+const limit = z.number().int().min(0).max(100_000);
+export const stockRuleSchema = z.object({
+  version: z.number().int().nonnegative(),
+  limits: z.object({ minimum: limit.min(1), critical: limit, target: limit })
+    .strict().refine(r => r.critical < r.minimum && r.minimum <= r.target).nullable(),
+}).strict();
+export type StockRule = z.infer<typeof stockRuleSchema>;
 export interface StockItem {
+  ruleVersion: number; minimum: number | null; critical: number | null; target: number | null;
+  level: 'out' | 'critical' | 'low' | 'normal' | 'unset';
   variantId: string; productName: string; sku: string; size: string; color: string;
   available: number; receivable: boolean;
 }

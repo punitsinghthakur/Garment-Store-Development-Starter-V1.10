@@ -329,3 +329,32 @@ test('invoicing a partial order at a higher rate leaves its outstanding quantity
   expect(b.store.db.prepare("SELECT sum(debit_paise-credit_paise) FROM journal_lines WHERE account='inventory'").pluck().get()).toBe(220000);
   expect(b.store.db.prepare('SELECT sum(quantity) FROM stock_movements').pluck().get()).toBe(4);
 });
+
+test('T07 variant thresholds follow receipts and survive restart, reset and stale writes',async()=>{
+  const dir=tempDir(),b=await start(dir),{first,receipt}=await seed(b);
+  const path='/inventory/'+first.id+'/rule';
+  const limits={minimum:10,critical:3,target:20};
+  const rule={version:0,limits};
+  const cashier=await addUser(b,'cashier');
+  expect((await cashier.as('PUT',path,rule)).status).toBe(403);
+  for(const change of [{critical:10},{critical:-1},{minimum:0},{target:9},{minimum:5.5}])
+    expect((await b.desktop('PUT',path,{...rule,limits:{...limits,...change}})).status).toBe(400);
+  for(let i=0;i<2;i++) expect((await b.desktop('PUT',path,rule)).body).toEqual({version:1});
+  expect(b.store.db.prepare('SELECT count(*) FROM stock_rules').pluck().get()).toBe(1);
+  expect((await b.desktop('PUT',path,{version:0,limits:null})).status).toBe(409);
+  const search='/inventory?q=TRIAL-L';
+  for(const [quantity,available,level] of [[0,0,'out'],[3,3,'critical'],[4,7,'low'],[3,10,'normal']] as const){
+    if(quantity) expect((await b.desktop('POST','/purchases',{...receipt,requestId:'replenish-'+available,
+      invoiceNumber:'RESTOCK-'+available,lines:[{...receipt.lines[0],quantity}]})).status).toBe(201);
+    expect((await b.desktop('GET',search)).body.items[0]).toMatchObject({...limits,level,available,ruleVersion:1});
+    expect((await b.desktop('GET',search+'&attention=1')).body.total).toBe(available<10?1:0);
+  }
+  await b.close();
+  const reopened=await start(dir);
+  expect((await reopened.desktop('GET',search)).body.items[0]).toMatchObject({...limits,level:'normal'});
+  reopened.store.db.prepare('UPDATE products SET low_stock=12').run();
+  expect((await reopened.desktop('GET',search)).body.items[0].level).toBe('normal');
+  expect((await reopened.desktop('PUT',path,{version:1,limits:null})).body).toEqual({version:2});
+  expect((await reopened.desktop('GET',search)).body.items[0]).toMatchObject({minimum:12,critical:null,target:null,level:'low'});
+  expect(()=>reopened.store.db.exec('DELETE FROM stock_rules')).toThrow(/immutable/);
+});

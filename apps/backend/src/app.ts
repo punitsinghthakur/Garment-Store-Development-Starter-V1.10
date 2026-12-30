@@ -38,7 +38,7 @@ import {
   isAdministrator,
   supplierQuerySchema,
   payInvoiceSchema, linkInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
-  stockQuerySchema,
+  stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
   createSupplierSchema,
   updateSupplierSchema,
   addBarcodeSchema,
@@ -200,8 +200,12 @@ class ApiController {
   }
 
   @Allow('device') @Needs('stock.view','stock.manage') @Get('inventory')
-  inventory(@Query(new Zod(stockQuerySchema)) q: z.infer<typeof stockQuerySchema>, @Req() req: Req) {
+  inventory(@Query(new Zod(inventoryQuerySchema)) q: z.infer<typeof inventoryQuerySchema>, @Req() req: Req) {
     return this.purchases.stock(q, req.user.id);
+  }
+  @Allow('device') @Needs('stock.manage') @Put('inventory/:id/rule')
+  setRule(@Param('id') id:string, @Body(new Zod(stockRuleSchema)) input:z.infer<typeof stockRuleSchema>, @Req() req:Req) {
+    return this.purchases.setRule(id,input,req.user.id,req.actor);
   }
   private purchaseAdmin(req: Req) {
     this.dealerAdmin(req);

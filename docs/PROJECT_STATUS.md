@@ -1,9 +1,19 @@
 # Project status
 
 Date: 2026-12-30
-Current milestone: **M03 in progress (v0.3.0-alpha.9, local branch `m03-purchase-stock`)**. Next gate is owner review of receiving stock before invoicing on the test PC.
+Current milestone: **M04 in progress (v0.4.0-alpha.1, local branch `m04-stock-alerts`)**. Next gate is owner review of variant stock limits on the test PC.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Variant stock limits (v0.4.0-alpha.1, 2026-12-30)
+- [x] Owner confirmed the alpha.9 PC review and requested M04. F10 migration 15 stores versioned limits per store and variant. In Stock → Inventory select **Stock limits** with stock.manage. Enter whole pieces with 0 ≤ critical < minimum ≤ target ≤ 100,000. Reset restores the product minimum where available. A variant without limits shows no limit set at positive quantities. Zero always shows out of stock.
+- [x] Node 24 `scripts/verify.mjs test --maxWorkers=2` passed 79/79 in 10 files. Lint and typecheck passed. T07 threshold cases (minimum 10, critical 3) passed for 0 out, 3 critical, 7 low and 10 normal. Restart, reset, permissions, repeated save, stale write rejection and replenishment filtering passed. This covers current state, not scheduled notifications.
+- [x] Purchases E2E passed with supplier billing and stock rules. Screenshots from a synthetic shop show [desktop inventory](screenshots/v0.4.0-alpha.1/stock-limits-desktop.png), [limits at phone width](screenshots/v0.4.0-alpha.1/limits-phone.png) and [filtered inventory](screenshots/v0.4.0-alpha.1/low-filter-phone.png).
+- [x] Electron UI (9), dealers, catalog (8 including 5,000 variant import) and access (9) passed. T26–T30 regression included English and Hindi at 360–1920 px, theme persistence and no external loads.
+- [x] Unpacked v0.3.0-alpha.9 → v0.4.0-alpha.1 passed 14 desktop checks plus pre-migration backup. Startup took 16.9 s under concurrent packaging. Local unsigned `artifacts/v0.4.0-alpha.1/GarmentStorePOC-Setup-0.4.0-alpha.1-x64.exe` SHA-256 verified `66b3898cef68b474036f7e120bcb2e17e01aa79b9646679150f023d2c21a644f`.
+- [x] Verified backup before local installation. Existing shop login appeared in 6.6 s. Schema 15 integrity and foreign keys passed. Retained 10 products, one receipt, one supplier and one user. Installed EXE passed stock limits, filtering, reset and purchases with a temporary shop.
+- [ ] Not Run for this build — GitHub Actions, physical Android, LAN pairing, camera, barcode hardware, paper printer, clean/4 GB PC and accountant review.
+- [ ] Owner PC review of limits, replenishment and filter. Next M04 work includes persisted alert episodes and daily reminder catch-up (F10/F24, T07), category and bulk defaults, reorder drafts and counted stock reconciliation/adjustments (F09).
 
 ## Receive stock before the supplier invoice (alpha.9, 2026-12-30)
 - [x] M03 F08/F19 migration 14. In Stock → Purchases → New receipt, select **Receive now, add invoice later** and enter a delivery reference and estimated rates. Accepted pieces including bonuses enter inventory once. The estimated value is credited to goods received but not invoiced. Payments are blocked until billing.
@@ -13,8 +23,9 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] Node 24 `scripts/verify.mjs test --maxWorkers=2` passed 78/78 in 10 files. Lint and typecheck passed. The first partial-order test attempted receipt against a draft and got 409. The final test checks that rejection, then sends and confirms the order before receiving. Both upward and downward cost adjustments passed.
 - [x] Unpacked alpha.8 → alpha.9 passed 14 desktop checks and pre-migration backup. Startup under concurrent packaging took 38.1 s. Unsigned `artifacts/v0.3.0-alpha.9/GarmentStorePOC-Setup-0.3.0-alpha.9-x64.exe` SHA-256 verified `8857ec88e30d9a0f3bb681f34fa4cde7b951573993d77953c6229ff680bf5ec2`.
 - [x] Verified a backup of the test shop before running the local installer. Existing login appeared in 5.1 s. Schema 14 integrity and foreign key checks passed with 10 products, one receipt, one dealer and one user retained. Installed EXE passed purchases E2E on a temporary shop.
-- [ ] Not Run on alpha.9 — remote CI and installer workflow, LAN pairing, physical Android, scanner, camera, paper printer, clean or 4 GB PC and accountant review.
-- [ ] Owner PC review before M04. Verify pending receipt, invoice lookup, amount due and unchanged stock after billing. Multiple attachments, advances and reversals remain open.
+- [x] GitHub 86d9538 passed all seven jobs in CI 52762146781, including 78 tests and stock 115 after invoicing. Reviewed linked invoice screenshot from artifact 18245414071 showing ₹1,150 due. Windows installer run 52762146790 passed, artifact 18246475413. Build log SHA-256 `1e6b5b1da7c11f060b8e0c2b620349e012d057177a14452dff7c3bbe29873161`. PC used the local build.
+- [ ] Not Run on alpha.9 — LAN pairing, physical Android, scanner, camera, paper printer, clean or 4 GB PC and accountant review.
+- [x] Owner confirmed the PC review before M04. Multiple attachments, advances and reversals remain open.
 
 ## Fully rejected deliveries and variants (alpha.8, 2026-12-30)
 - [x] F08 migration 13 adds an immutable refusal record and variant snapshots. Rejected deliveries appear alongside receipts in Stock → Purchases. A refusal has no inventory, batch, payable or payment. Rejected pieces remain pending against an order. This is for goods refused at delivery. Already accepted goods belong to F17.

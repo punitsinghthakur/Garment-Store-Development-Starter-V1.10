@@ -459,4 +459,18 @@ CREATE VIEW valued_purchase_items AS
     coalesce(f.cgst,i.cgst) AS cgst,coalesce(f.sgst,i.sgst) AS sgst,coalesce(f.igst,i.igst) AS igst
   FROM purchase_items i LEFT JOIN linked_invoice_items f ON f.item_id=i.id;`,
   },
+  {
+    version: 15,
+    name: 'variant-stock-rules',
+    sql: `CREATE TABLE stock_rules (
+  store_id TEXT NOT NULL REFERENCES stores(id), variant_id TEXT NOT NULL REFERENCES variants(id),
+  version INTEGER NOT NULL CHECK(version>0), minimum INTEGER, critical INTEGER, target INTEGER,
+  actor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(store_id,variant_id,version),
+  CHECK ((minimum IS NULL AND critical IS NULL AND target IS NULL) OR
+    (minimum IS NOT NULL AND critical IS NOT NULL AND target IS NOT NULL AND
+     critical>=0 AND critical<minimum AND minimum<=target AND target<=100000))
+) STRICT;
+CREATE TRIGGER stock_rules_no_update BEFORE UPDATE ON stock_rules BEGIN SELECT RAISE(ABORT,'immutable rule'); END;
+CREATE TRIGGER stock_rules_no_delete BEFORE DELETE ON stock_rules BEGIN SELECT RAISE(ABORT,'immutable rule'); END;`,
+  },
 ];

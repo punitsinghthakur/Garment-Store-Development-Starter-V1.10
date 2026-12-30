@@ -72,7 +72,7 @@ function Main({ store, language, onSignOut, onDisconnect }: { store?: StoreProfi
       store={store} user={user!} connection={connection} language={language} onAccount={() => go('settings', null, 'accountTab')} onSignOut={onSignOut}>
       {current === 'home' && <Home status={status.data} online={online} catalog={catalog} onProducts={(action) => go('products', action)} onBackups={() => go('settings', null, 'backups')} />}
       {current === 'products' && <Products key={visit.n} online={online} start={visit.action} />}
-      {current === 'stock' && <Stock key={visit.n} online={online} canPurchase={canPurchase} canPay={permissions.includes('accounts.manage')} />}
+      {current === 'stock' && <Stock canManage={permissions.includes('stock.manage')} key={visit.n} online={online} canPurchase={canPurchase} canPay={permissions.includes('accounts.manage')} />}
       {current === 'dealers' && <Dealers key={visit.n} online={online} />}
       {current === 'test' && <Samples online={online} />}
       {current === 'settings' && <Settings key={visit.n} start={visit.tab} />}
