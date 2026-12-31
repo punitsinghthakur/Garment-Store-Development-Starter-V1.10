@@ -37,7 +37,7 @@ export function HeldBills({online,busy,onResume}:{online:boolean;busy:boolean;on
         <Stack spacing={1.5} divider={<Divider/>}>
           {list.data?.map(b=><Box key={b.id} data-testid="held-bill">
             <Typography sx={{fontWeight:700}}>{b.label||t('heldNoName')} · {money(b.totalPaise)}</Typography>
-            <Typography variant="body2" color="text.secondary">{b.pieces} {t('heldPieces')} · {new Date(b.at).toLocaleString()}{b.cashier&&' · '+b.cashier}</Typography>
+            <Typography variant="body2" color="text.secondary">{b.customerName&&b.customerName+' · '}{b.pieces} {t('heldPieces')} · {new Date(b.at).toLocaleString()}{b.cashier&&' · '+b.cashier}</Typography>
             {discard===b.id?<>
               <Typography variant="body2" sx={{mt:1}}>{t('heldDiscardAsk')}</Typography>
               <Button onClick={()=>setDiscard('')}>{t('cancel')}</Button>

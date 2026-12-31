@@ -47,9 +47,11 @@ function invoiceHtml({receipt:r,paper,copy}:Extract<PrintDispatch,{receipt:unkno
   </style>
   <header><h1>${esc(r.storeName)}</h1>
   ${copy?'<b>COPY / प्रतिलिपि</b><br>':''}Non-GST receipt / रसीद<br>
-  <b>${esc(r.invoiceNumber)}</b><br>${esc(new Date(r.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))}</header>
+  <b>${esc(r.invoiceNumber)}</b><br>${esc(new Date(r.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))}${r.customer?'<br>Customer / ग्राहक: '+esc(r.customer.name):''}</header>
   ${items}<footer><div>Total / कुल <strong>${fmt(r.totalPaise)}</strong></div>
   ${r.payments.map(p=>`<div>${esc(p.mode.toUpperCase())} <strong>${fmt(p.amountPaise)}</strong></div>`).join('')}
+  ${r.creditPaise?'<div><b>Credit / उधार</b> <strong>'+fmt(r.creditPaise)+'</strong></div>':''}
+  ${r.dueDate?'<div>Due / देय तारीख <strong>'+esc(r.dueDate.split('-').reverse().join('/'))+'</strong></div>':''}
   </footer>`;
 }
 

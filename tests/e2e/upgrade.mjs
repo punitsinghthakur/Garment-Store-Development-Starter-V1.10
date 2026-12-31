@@ -19,8 +19,8 @@ try {
   await setup(page);
   const sample=await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Upgrade survivor', quantity: 7 });
   const from = (await api(page, 'GET', '/status')).body.schemaVersion;
-  let variantId,oldReceipt,oldJob;
-  if ([17,18,19,20,21].includes(from)) {
+  let variantId,oldReceipt,oldJob,oldHold;
+  if ([17,18,19,20,21,22].includes(from)) {
     const dealer=await api(page,'POST','/suppliers',{requestId:crypto.randomUUID(),profile:{name:'Upgrade Dealer',company:'',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
     assert.equal(dealer.status,201);
     const product=await api(page,'POST','/products',{requestId:crypto.randomUUID(),product:{name:'Upgrade Jacket',category:'Jackets',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'M',color:'Red',sku:'UPGRADE-M',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
@@ -33,6 +33,10 @@ try {
         payments:[{mode:'cash',amountPaise:150000}]});
       assert.equal(sale.status,201);
       oldReceipt=sale.body;
+      if(from>=22){
+        oldHold=crypto.randomUUID();
+        assert.equal((await api(page,'PUT','/sales/held/'+oldHold,{requestId:oldHold,version:0,label:'Before upgrade',lines:[{variantId,quantity:1,ratePaise:75000}]})).status,200);
+      }
       const job=await api(page,'POST','/print-jobs',{requestId:crypto.randomUUID(),sampleId:sample.body.id,printer:'Save as PDF file'});
       assert.equal(job.status,201);
       oldJob=job.body.id;
@@ -89,6 +93,10 @@ try {
         assert.deepEqual(db.prepare('SELECT sample_id,sale_id,status FROM print_jobs WHERE id=?').get(oldJob),
           {sample_id:sample.body.id,sale_id:null,status:'accepted'});
         console.log('PASS original paid receipt and technical print job survived upgrade and restore');
+      }
+      if(oldHold) {
+        assert.deepEqual(db.prepare('SELECT label,status,pieces,customer_id FROM held_sales WHERE id=?').get(oldHold),{label:'Before upgrade',status:'open',pieces:1,customer_id:null});
+        console.log('PASS held bill survived upgrade and restore');
       }
       if (from===19) {
         assert.deepEqual(db.prepare('SELECT origin_id,quantity FROM transfer_allocations').all(),[{origin_id:1,quantity:3}]);

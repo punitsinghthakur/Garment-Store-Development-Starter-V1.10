@@ -1,4 +1,6 @@
 import { confirmSale } from './sales';
+import { collect,createCustomer,customerDetails,listCustomers,updateCustomer } from './customers';
+import { collectSchema,createCustomerSchema,customerQuery,updateCustomerSchema } from '@garment/contracts';
 import { discardHeld,holdSale,listHeld,readHeld } from './held-sales';
 import { discardHeldSchema,holdSchema,saleSchema,salePrintSchema,saleQuery } from '@garment/contracts';
 import { moveStock } from './stock-transfers';
@@ -227,7 +229,27 @@ class ApiController {
   }
   @Allow('device') @Needs('sales.bill') @Get('sales')
   saleHistory(@Query(new Zod(saleQuery)) q:z.infer<typeof saleQuery>,@Req() req:Req) {
-    return this.prints.history(this.purchases.storeId(req.user.id),isAdministrator(req.user.role)?null:req.actor,q.q,q.page);
+    return this.prints.history(this.purchases.storeId(req.user.id),isAdministrator(req.user.role)?null:req.actor,q.q,q.page,q.customer);
+  }
+  @Allow('device') @Needs('sales.bill','accounts.manage') @Get('customers')
+  customerList(@Query(new Zod(customerQuery)) q:z.infer<typeof customerQuery>,@Req() req:Req) {
+    return listCustomers(this.store,this.purchases.storeId(req.user.id),q);
+  }
+  @Allow('device') @Needs('sales.bill','accounts.manage') @Get('customers/:id')
+  customer(@Param('id') id:string,@Query(new Zod(customerQuery.pick({page:true}))) q:{page:number},@Req() req:Req) {
+    return customerDetails(this.store,this.purchases.storeId(req.user.id),id,q.page);
+  }
+  @Allow('device') @Needs('sales.bill','accounts.manage') @Post('customers')
+  addCustomer(@Body(new Zod(createCustomerSchema)) b:z.infer<typeof createCustomerSchema>,@Req() req:Req) {
+    return createCustomer(this.store,this.purchases.storeId(req.user.id),b,this.viewer(req).can('accounts.manage'),req.actor);
+  }
+  @Allow('device') @Needs('sales.bill','accounts.manage') @Put('customers/:id')
+  editCustomer(@Param('id') id:string,@Body(new Zod(updateCustomerSchema)) b:z.infer<typeof updateCustomerSchema>,@Req() req:Req) {
+    return updateCustomer(this.store,this.purchases.storeId(req.user.id),id,b,this.viewer(req).can('accounts.manage'),req.actor);
+  }
+  @Allow('device') @Needs('sales.bill','accounts.manage') @Post('customers/:id/payments')
+  collectPayment(@Param('id') id:string,@Body(new Zod(collectSchema)) b:z.infer<typeof collectSchema>,@Req() req:Req) {
+    return collect(this.store,this.purchases.storeId(req.user.id),id,b,req.actor);
   }
   // Before sales/:id, which would otherwise take "held" for an ID.
   @Allow('device') @Needs('sales.bill') @Get('sales/held')

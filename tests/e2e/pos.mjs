@@ -109,9 +109,9 @@ try {
   fs.unlinkSync(folder);
   await button('New bill').click();
   await button('Bill history').click();
-  await field('Find invoice number').fill('missing');
+  await field(/^Find invoice number/).fill('missing');
   await page.getByText('No matching items',{exact:true}).waitFor();
-  await field('Find invoice number').fill(invoice.invoiceNumber);
+  await field(/^Find invoice number/).fill(invoice.invoiceNumber);
   await page.getByRole('button').filter({hasText:invoice.invoiceNumber}).click();
   await page.getByText(/A4.*failed/).waitFor();
   for(const paper of ['A4','80mm','58mm']){

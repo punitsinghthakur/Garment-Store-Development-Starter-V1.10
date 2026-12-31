@@ -1,6 +1,6 @@
 {
   "name": "garment-store",
-  "version": "0.5.0-alpha.3",
+  "version": "0.5.0-alpha.4",
   "private": true,
   "type": "module",
   "engines": {
@@ -27,7 +27,8 @@
     "e2e:ui": "node tests/e2e/ui.mjs",
     "e2e:dealers": "node tests/e2e/dealers.mjs",
     "e2e:purchases": "node tests/e2e/purchases.mjs",
-    "e2e:pos": "node tests/e2e/pos.mjs"
+    "e2e:pos": "node tests/e2e/pos.mjs",
+    "e2e:customers": "node tests/e2e/customers.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

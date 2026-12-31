@@ -71,13 +71,15 @@ export function InvoiceView({receipt:r,online}:{receipt:SaleReceipt;online:boole
   const t=useT();
   return <Stack spacing={1.5} sx={{overflowWrap:'anywhere'}}>
     <Typography variant="h3">{r.storeName} · {r.invoiceNumber}</Typography>
-    <Typography>{new Date(r.at).toLocaleString()} · {t('posPolicy')}</Typography>
+    <Typography>{new Date(r.at).toLocaleString()} · {t(r.creditPaise?'posCreditPolicy':'posPolicy')}</Typography>
+    {r.customer&&<Typography>{t('customers')} · {r.customer.name}</Typography>}
     {r.lines.map((line,i)=><Box key={i}>
       <Typography sx={{fontWeight:700}}>{line.name} · {line.sku} · {line.size} {line.color}</Typography>
       <Typography>{line.quantity} × {money(line.ratePaise)} − {money(line.discountPaise+line.billDiscountPaise)} = {money(line.totalPaise)}</Typography>
     </Box>)}
     <Typography variant="h3">{t('posTotal')} · {money(r.totalPaise)}</Typography>
     {r.payments.map(p=><Typography key={p.mode}>{p.mode.toUpperCase()} · {money(p.amountPaise)}</Typography>)}
+    {!!r.creditPaise&&<Typography sx={{fontWeight:700}}>{t('credit')} · {money(r.creditPaise)}{r.dueDate&&' · '+t('dueDate')+' '+new Date(r.dueDate).toLocaleDateString('en-IN')}</Typography>}
     <PrintInvoice id={r.id} online={online}/>
   </Stack>;
 }
@@ -102,7 +104,7 @@ export function InvoiceHistory({online}:{online:boolean}){
         <ErrorBanner error={current.error} onRetry={()=>void current.refetch()}/>
         {id?detail.data&&<InvoiceView receipt={detail.data.receipt} online={online}/>:<>
           {list.data?.items.map(r=><Button key={r.id} onClick={()=>setId(r.id)} sx={{textAlign:'left',justifyContent:'space-between',gap:1}}>
-            <Box component="span" sx={{overflowWrap:'anywhere'}}>{r.invoiceNumber}<br/>{new Date(r.at).toLocaleString()}</Box>
+            <Box component="span" sx={{overflowWrap:'anywhere'}}>{r.invoiceNumber}{r.customerName&&' · '+r.customerName}<br/>{new Date(r.at).toLocaleString()}{r.creditPaise>0&&' · '+t('credit')+' '+money(r.creditPaise)}</Box>
             {money(r.totalPaise)}
           </Button>)}
           {list.data?.total===0&&<Typography>{t('posNoResults')}</Typography>}

@@ -100,9 +100,9 @@ export function AppShell<P extends string>({ items, current, onNavigate, store, 
       </Box>
       {phone && (
         <Paper elevation={0} component="nav" sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 'appBar', borderTop: 1, borderColor: 'divider', borderRadius: 0, pb: 'env(safe-area-inset-bottom)' }}>
-          <BottomNavigation showLabels value={current} onChange={(_, p: P) => onNavigate(p)} sx={{ height: 64, bgcolor: 'transparent' }}>
+          <BottomNavigation showLabels value={current} onChange={(_, p: P) => onNavigate(p)} sx={{ height: 64, bgcolor: 'transparent', overflowX: 'auto', justifyContent: 'flex-start' }}>
             {items.map(({ page, icon, label }) => (
-              <BottomNavigationAction key={page} value={page} label={t(label)} icon={<Icon name={icon} />} sx={{ minWidth: 0, px: 0.5, color: 'text.secondary' }} />
+              <BottomNavigationAction key={page} value={page} label={t(label)} icon={<Icon name={icon} />} sx={{ minWidth: items.length > 6 ? 62 : 0, px: 0.5, color: 'text.secondary' }} />
             ))}
           </BottomNavigation>
         </Paper>

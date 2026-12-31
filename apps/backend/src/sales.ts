@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { MAX_RECEIPT_TOTAL, type ConfirmSale, type SaleReceipt } from '@garment/contracts';
 import { lots, readCount, valuation } from './physical-counts';
+import { linkSale, saleCustomer } from './customers';
 import { closeHeld } from './held-sales';
 import type { Store } from './store';
 
@@ -27,7 +28,7 @@ function price(store:Store,input:ConfirmSale) {
   const subtotal=amounts.reduce((a,b)=>a+b,0);
   const totalPaise=subtotal-input.billDiscountPaise;
   if(amounts.some(n=>n<=0)||subtotal>MAX_RECEIPT_TOTAL||totalPaise<=0||
-      input.payments.reduce((n,p)=>n+p.amountPaise,0)!==totalPaise)
+      input.payments.reduce((n,p)=>n+p.amountPaise,input.creditPaise??0)!==totalPaise)
     throw new BadRequestException('Check discounts and payment total');
   // Cumulative proportional shares allocate every paise exactly once in cart order.
   let cumulative=0,allocated=0;
@@ -90,9 +91,11 @@ export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:stri
     const profile=db.prepare('SELECT name,gst_registered,fy_start_month,invoice_prefix FROM stores WHERE id=?').get(shop) as Shop;
     if(profile.gst_registered) throw new ConflictException('GST billing is not available yet');
     const {lines,totalPaise}=price(store,input);
+    const customer=saleCustomer(store,shop,input);
     const now=new Date(),at=now.toISOString(),id=randomUUID();
     const receipt:SaleReceipt={id,at,storeName:profile.name,invoiceNumber:invoiceNumber(store,shop,profile,now),
-      taxMode:'non-gst',lines,billDiscountPaise:input.billDiscountPaise,totalPaise,payments:input.payments};
+      taxMode:'non-gst',lines,billDiscountPaise:input.billDiscountPaise,totalPaise,payments:input.payments,
+      ...(customer&&{customer}),...(input.creditPaise&&{creditPaise:input.creditPaise}),...(input.dueDate&&{dueDate:input.dueDate})};
     db.prepare('INSERT INTO sales VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(id,shop,input.requestId,hash,actor,channel,at,receipt.invoiceNumber,totalPaise,JSON.stringify(receipt));
     closeHeld(store,shop,all,input,id,actor,at);
@@ -104,6 +107,7 @@ export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:stri
       db.prepare('INSERT INTO sale_payments VALUES(?,?,?)').run(id,mode,amountPaise);
       post.run(entry,mode==='cash'?'cash':'bank',amountPaise,0);
     }
+    linkSale(store,id,entry,input);
     post.run(entry,'sales',0,totalPaise);
     if(cost) {
       post.run(entry,'cogs',cost,0);

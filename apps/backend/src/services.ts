@@ -85,11 +85,13 @@ export class PrintService {
     if (!job || (job.saleId&&!includeSales)) throw new NotFoundException('Print job not found');
     return job;
   }
-  history(shop:string,actor:string|null,q:string,page:number):SalePage {
-    const filter=' FROM sales WHERE store_id=? AND (? IS NULL OR actor=?) AND instr(upper(invoice_number),upper(?))>0';
-    const args=[shop,actor,actor,q];
-    const items=this.store.db.prepare('SELECT id,invoice_number AS invoiceNumber,at,total AS totalPaise'+filter+
-      ' ORDER BY at DESC,id DESC LIMIT ? OFFSET ?').all(...args,SALE_PAGE_SIZE,page*SALE_PAGE_SIZE) as SalePage['items'];
+  history(shop:string,actor:string|null,q:string,page:number,customer:string|null=null):SalePage {
+    const filter=` FROM sales s LEFT JOIN sale_customers sc ON sc.sale_id=s.id LEFT JOIN customers c ON c.id=sc.customer_id
+      WHERE s.store_id=? AND (? IS NULL OR s.actor=?) AND (? IS NULL OR sc.customer_id=?)
+      AND (instr(upper(s.invoice_number),upper(?))>0 OR instr(upper(c.name),upper(?))>0 OR instr(c.phone,?)>0)`;
+    const args=[shop,actor,actor,customer,customer,q,q,q];
+    const items=this.store.db.prepare("SELECT s.id,s.invoice_number AS invoiceNumber,s.at,s.total AS totalPaise,coalesce(c.name,'') AS customerName,coalesce(sc.credit,0) AS creditPaise"+filter+
+      ' ORDER BY s.at DESC,s.id DESC LIMIT ? OFFSET ?').all(...args,SALE_PAGE_SIZE,page*SALE_PAGE_SIZE) as SalePage['items'];
     const total=this.store.db.prepare('SELECT count(*)'+filter).pluck().get(...args) as number;
     return {items,total};
   }

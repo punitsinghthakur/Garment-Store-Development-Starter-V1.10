@@ -2,10 +2,12 @@ import { z } from 'zod';
 import { MAX_PAISE } from './catalog';
 import { MAX_RECEIPT_TOTAL } from './purchase';
 import type { VariantListItem } from './catalog';
+import type { Customer } from './customer';
 import type { PrintJob } from './index';
 
 export const saleQuery=z.object({
-  q:z.string().trim().max(80).default(''),page:z.coerce.number().int().min(0).max(1000000).default(0)
+  q:z.string().trim().max(80).default(''),page:z.coerce.number().int().min(0).max(1000000).default(0),
+  customer:z.string().uuid().optional()
 });
 export const salePrintSchema=z.object({
   requestId:z.string().uuid(),printer:z.string().min(1).max(200),
@@ -16,7 +18,7 @@ export type SalePrint=z.infer<typeof salePrintSchema>;
 export const SALE_PAGE_SIZE=20;
 export const PDF_PRINTER='Save as PDF file';
 export interface SalePage {
-  items:Pick<SaleReceipt,'id'|'invoiceNumber'|'at'|'totalPaise'>[];
+  items:(Pick<SaleReceipt,'id'|'invoiceNumber'|'at'|'totalPaise'>&{customerName:string;creditPaise:number})[];
   total:number;
 }
 export interface SaleDetails {receipt:SaleReceipt;job:PrintJob|null}
@@ -33,22 +35,28 @@ export const saleSchema=z.object({
   /** The held bill this cart came from. */
   held:z.object({id:z.string().uuid(),version:heldVersion}).strict().optional(),
   billDiscountPaise:amount.default(0),
-  payments:z.array(z.object({mode:z.enum(['cash','upi','card']),amountPaise:amount.min(1)}).strict()).min(1).max(3)
-}).strict().refine(s=>new Set(s.payments.map(p=>p.mode)).size===s.payments.length,'Duplicate payment method');
+  payments:z.array(z.object({mode:z.enum(['cash','upi','card']),amountPaise:amount.min(1)}).strict()).max(3),
+  customerId:z.string().uuid().optional(),
+  /** The part of the total this customer pays later. Payments and credit together make the total. */
+  creditPaise:amount.min(1).optional(),
+  dueDate:z.iso.date().optional()
+}).strict().refine(s=>!s.creditPaise||s.customerId,'Credit needs a customer').refine(s=>!s.dueDate||s.creditPaise,'Due date is for credit')
+  .refine(s=>s.creditPaise||s.payments.length,'Payment required')
+  .refine(s=>new Set(s.payments.map(p=>p.mode)).size===s.payments.length,'Duplicate payment method');
 
 export const MAX_HELD_BILLS=50;
 /** `requestId` is the cart's own ID; version 0 is a cart that was never held. */
 export const holdSchema=z.object({
   requestId:z.string().uuid(),version:z.number().int().min(0),label:z.string().trim().max(60).default(''),
-  lines:linesSchema,billDiscountPaise:amount.default(0)
+  lines:linesSchema,billDiscountPaise:amount.default(0),customerId:z.string().uuid().optional()
 }).strict();
 export const discardHeldSchema=z.object({version:heldVersion}).strict();
 export type HoldSale=z.infer<typeof holdSchema>;
 export interface HeldSummary {
-  id:string;version:number;label:string;pieces:number;totalPaise:number;at:string;cashier:string;
+  id:string;version:number;label:string;pieces:number;totalPaise:number;at:string;cashier:string;customerName:string;
 }
 export interface HeldBill {
-  id:string;version:number;label:string;billDiscountPaise:number;
+  id:string;version:number;label:string;billDiscountPaise:number;customer:Customer|null;
   lines:(HoldSale['lines'][number]&{
     item:Pick<VariantListItem,'id'|'product'|'sku'|'size'|'color'|'pricePaise'|'mrpPaise'|'stock'>;
   })[];
@@ -68,4 +76,7 @@ export interface SaleReceipt {
   billDiscountPaise:number;
   totalPaise:number;
   payments:ConfirmSale['payments'];
+  customer?:{id:string;name:string;phone:string};
+  creditPaise?:number;
+  dueDate?:string;
 }

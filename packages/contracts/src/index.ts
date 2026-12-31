@@ -109,3 +109,4 @@ export * from './catalog';
 export * from './garments';
 export * from './purchase';
 export * from './sale';
+export * from './customer';

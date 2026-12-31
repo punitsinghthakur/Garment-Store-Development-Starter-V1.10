@@ -136,6 +136,7 @@ try {
   assert(await page.getByLabel(/Scan barcode or search/).evaluate(field=>field===document.activeElement));
   await billing.focus();
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab'); // past Customers
   await page.keyboard.press('Enter');
   await page.getByTestId('product').first().waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT');
@@ -187,6 +188,10 @@ try {
     await page.getByTestId('dealer-card').waitFor();
     await noOverflow(`dealers ${label}`);
     await shot(`dealers-${label}`);
+    await nav(page, word('Customers', 'ग्राहक'));
+    await page.getByLabel(word('Search name or phone', 'नाम या फ़ोन खोजें')).waitFor();
+    await noOverflow(`customers ${label}`);
+    await shot(`customers-${label}`);
     await nav(page, word('Technical test', 'तकनीकी जाँच'));
     await noOverflow(`test ${label}`);
     await nav(page, word('Settings', 'सेटिंग'));
