@@ -1,5 +1,8 @@
 # Documentation and application changelog
 
+## 2026-12-31 — M05 development (unreleased)
+- F13/F21 migration 20 adds a server transaction for fully paid non-GST walk-in sales. It records the invoice, line prices, distributed discounts, payment split, stock allocations, journal, audit and local outbox together. No installer or shop database change in this checkpoint.
+
 ## 2026-12-31 — v0.4.0-alpha.5 (branch build, unreleased)
 - Verified the installed alpha.2 to alpha.5 Windows upgrade and stock persistence after restart. Added restart coverage to purchases E2E.
 - All seven CI jobs (52950673093) and Windows packaging (52950673082) passed at 10ec7f7. Verified downloaded installer checksum and reviewed stock screenshots. Owner PC review pending.

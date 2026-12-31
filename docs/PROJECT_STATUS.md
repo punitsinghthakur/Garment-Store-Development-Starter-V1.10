@@ -1,9 +1,16 @@
 # Project status
 
 Date: 2026-12-31
-Current milestone: **M04 in progress (v0.4.0-alpha.5, local branch `m04-stock-alerts`)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
+Current milestone: **M05 in progress (local branch `m05-pos`, installed version v0.4.0-alpha.5)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## M05 sale confirmation (2026-12-31, development)
+- [x] Node 24 tests 95/95 (11 files), lint, typecheck and build passed. T05/T06 partial coverage includes a paired client competing with desktop for the last piece, repeated SKU rates, split payment, replay after restart, forced rollback and cost reconciliation across two batches and a surplus lot. The four-piece example uses three lines and two variants.
+- [x] Windows unpacked alpha.5 to development build passed 14 desktop checks plus pre-migration backup, restore, integrity, foreign keys and preserved movement, batch, count lot and reservation origin in an isolated synthetic shop. Not Run for M05 — GitHub CI, owner review, installer, physical Android, scanner, printer, sale PDF or accountant validation.
+- Continued after the owner's instruction following installed M04 checks. Manual owner review of M04 has not been reported.
+- [x] F13/F21 migration 20. POST /sales requires sales.bill and a fresh request ID per sale. Retries by the same user and channel return the saved receipt. A server-generated financial-year sequence, item and proportional bill discounts, separate rates for repeated SKUs, split payments, FIFO allocations, weighted COGS, journal, audit and outbox are committed together.
+- [ ] Initial scope is fully paid non-GST walk-in sales. Reject GST stores, pending supplier invoices for the variant, above-MRP or below-floor/cost sales and incomplete payments. Price exception approval, tax rules, credit, POS screens, history, holds, reversal, printing and outbox processing remain pending. No M05 installer yet.
 
 ## Onsite stock and inactivity (v0.4.0-alpha.5, 2026-12-31)
 - [x] [Windows installer 52950673082](https://github.com/punitsinghthakur/Garment-Store-Development-Starter-V1.10/actions/runs/52950673082) passed at 10ec7f7. Downloaded the unsigned EXE (artifact 18322394847). Its SHA-256 matched the CI build log and bundled checksum file, 0935966d5d1ae81fdca98a972a2bac45070cba463861845859dae76f7e9cd7ed.

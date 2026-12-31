@@ -1,3 +1,5 @@
+import { confirmSale } from './sales';
+import { saleSchema } from '@garment/contracts';
 import { moveStock } from './stock-transfers';
 import { readCount,recordCount } from './physical-counts';
 import { changeReminder, runStockReminders, readStockAlerts } from './stock-alerts';
@@ -222,6 +224,11 @@ class ApiController {
   categoryRule(@Param('id') id:string,@Body(new Zod(stockRuleSchema)) input:z.infer<typeof stockRuleSchema>,@Req() req:Req) {
     return this.purchases.setCategory(id,input,req.user.id,req.actor);
   }
+  @Allow('device') @Needs('sales.bill') @Post('sales')
+  sell(@Body(new Zod(saleSchema)) input:z.infer<typeof saleSchema>,@Req() req:Req) {
+    return confirmSale(this.store,this.purchases.storeId(req.user.id),input,req.actor,req.channel);
+  }
+
   @Allow('device') @Needs('stock.manage') @Post('inventory/:id/transfer')
   transfer(@Param('id') id:string,@Body(new Zod(transferSchema)) input:z.infer<typeof transferSchema>,@Req() req:Req) {
     return moveStock(this.store,this.purchases.storeId(req.user.id),id,input,req.actor);

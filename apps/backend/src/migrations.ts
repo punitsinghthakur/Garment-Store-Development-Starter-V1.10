@@ -1,3 +1,4 @@
+import { saleMigration } from './sale-migration';
 import { bucketMigration } from './bucket-migration';
 import { countMigration } from './count-migration';
 import { stockAlertMigration } from './stock-alert-migration';
@@ -487,4 +488,5 @@ CREATE INDEX reorder_variant ON order_items(variant_id,order_id);`,
   },
   { version:18, name:'category-rules-and-physical-counts', sql:countMigration },
   { version:19, name:'onsite-stock-buckets', sql:bucketMigration },
+  { version:20, name:'walk-in-sales', sql:saleMigration },
 ];

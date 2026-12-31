@@ -40,8 +40,10 @@ export function valuation(store:Store,shop:string,id:string,onsite:number,delta:
   if(!delta) return 0;
   const value=store.db.prepare(`SELECT (SELECT coalesce(sum(i.total_paise-i.discount+i.freight+i.cgst+i.sgst+i.igst),0)
     FROM valued_purchase_items i JOIN purchases p ON p.id=i.purchase_id WHERE p.store_id=? AND i.variant_id=?)
-    +(SELECT coalesce(sum(value_delta),0) FROM physical_counts WHERE store_id=? AND variant_id=?)`)
-    .pluck().get(shop,id,shop,id) as number;
+    +(SELECT coalesce(sum(value_delta),0) FROM physical_counts WHERE store_id=? AND variant_id=?)
+    -(SELECT coalesce(sum(l.cost),0) FROM sale_lines l JOIN sales s ON s.id=l.sale_id
+      WHERE s.store_id=? AND l.variant_id=?)`)
+    .pluck().get(shop,id,shop,id,shop,id) as number;
   if(!Number.isSafeInteger(value)||value<0||(!onsite&&value)) throw new ConflictException('Check inventory valuation');
   if(!onsite&&!unitCostPaise) throw new BadRequestException('Opening cost required');
   const qty=BigInt(onsite);

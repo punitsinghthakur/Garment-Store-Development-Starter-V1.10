@@ -107,3 +107,4 @@ export * from './access';
 export * from './catalog';
 export * from './garments';
 export * from './purchase';
+export * from './sale';
