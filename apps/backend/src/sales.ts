@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { MAX_RECEIPT_TOTAL, type ConfirmSale, type SaleReceipt } from '@garment/contracts';
 import { lots, readCount, valuation } from './physical-counts';
+import { closeHeld } from './held-sales';
 import type { Store } from './store';
 
 type Shop={name:string;gst_registered:number;fy_start_month:number;invoice_prefix:string};
@@ -76,7 +77,7 @@ function consume(store:Store,shop:string,sale:string,position:number,line:Line,a
   return cost;
 }
 
-export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:string,channel:string):SaleReceipt {
+export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:string,channel:string,all=false):SaleReceipt {
   const db=store.db;
   const hash=createHash('sha256').update(JSON.stringify([actor,channel,input])).digest('hex');
   const result=db.transaction(()=>{
@@ -94,6 +95,7 @@ export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:stri
       taxMode:'non-gst',lines,billDiscountPaise:input.billDiscountPaise,totalPaise,payments:input.payments};
     db.prepare('INSERT INTO sales VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(id,shop,input.requestId,hash,actor,channel,at,receipt.invoiceNumber,totalPaise,JSON.stringify(receipt));
+    closeHeld(store,shop,all,input,id,actor,at);
     const cost=lines.reduce((n,line,i)=>n+consume(store,shop,id,i,line,at,actor),0);
     const entry=randomUUID();
     db.prepare("INSERT INTO journal_entries VALUES(?,?,'sale',?,?,?)").run(entry,shop,id,at,actor);

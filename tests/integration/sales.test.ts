@@ -176,3 +176,75 @@ test('permissions, price policy and payment errors leave inventory unchanged',as
   expect(result.status).toBe(201);
   expect(JSON.stringify(result.body)).not.toMatch(/cost|supplier|floor|profit/i);
 });
+
+const holdOf=(sale:{requestId:string;lines:unknown[]},label='Blue bag',version=0)=>
+  ({requestId:sale.requestId,lines:sale.lines,label,version});
+
+test('held bill survives restart, leaves stock and money alone, and becomes one sale',async()=>{
+  const {dir,b,db,first,bill,stock}=await shop();
+  const cart=bill(3,75000),url='/sales/held/'+cart.requestId;
+  expect((await b.desktop('PUT',url,holdOf(cart))).body).toEqual({id:cart.requestId,version:1});
+  expect((await b.desktop('PUT',url,holdOf(cart))).body.version).toBe(1);
+  expect(stock()).toBe(10);
+  for(const t of ['sales','sale_payments','sale_outbox'])expect(db.prepare('SELECT count(*) FROM '+t).pluck().get()).toBe(0);
+  await b.close();
+  const next=await start(dir);
+  expect((await next.desktop('GET','/sales/held')).body).toMatchObject([{label:'Blue bag',pieces:3,totalPaise:225000,version:1}]);
+  const detail=(await next.desktop('GET',url)).body;
+  expect(detail.lines).toMatchObject([{quantity:3,ratePaise:75000,item:{id:first.id,sku:'TRIAL-L',stock:10}}]);
+  expect(JSON.stringify(detail)).not.toMatch(/cost|supplier|floor|profit/i);
+  const held={id:detail.id,version:detail.version};
+  const one={...bill(3,75000),held},two={...bill(3,75000),held};
+  const results=await Promise.all([next.desktop('POST','/sales',one),next.desktop('POST','/sales',two)]);
+  expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+  const won=results[0].status===201?one:two;
+  expect((await next.desktop('POST','/sales',won)).status).toBe(201);
+  expect(next.store.db.prepare('SELECT available_quantity FROM inventory_balances WHERE variant_id=?').pluck().get(first.id)).toBe(7);
+  expect((await next.desktop('GET','/sales/held')).body).toEqual([]);
+  expect((await next.desktop('GET',url)).status).toBe(404);
+  expect((await next.desktop('PUT',url,holdOf(cart))).status).toBe(409);
+  expect((await next.desktop('POST',url+'/discard',{version:1})).status).toBe(409);
+  expect(next.store.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
+test('a cart whose hold answer was lost can still be sold once, and a refused sale leaves the bill held',async()=>{
+  const {b,bill,sell,stock}=await shop();
+  const cart=bill(2),url='/sales/held/'+cart.requestId;
+  expect((await b.desktop('PUT',url,holdOf(cart))).status).toBe(200);
+  expect((await sell({...bill(11),held:{id:cart.requestId,version:1}})).status).toBe(409);
+  expect((await b.desktop('GET','/sales/held')).body).toHaveLength(1);
+  expect((await sell(cart)).status).toBe(201);
+  expect((await b.desktop('GET','/sales/held')).body).toEqual([]);
+  expect((await sell({...bill(2),held:{id:cart.requestId,version:1}})).status).toBe(409);
+  const sold=bill();
+  expect((await sell(sold)).status).toBe(201);
+  expect((await b.desktop('PUT','/sales/held/'+sold.requestId,holdOf(sold))).status).toBe(409);
+  expect(stock()).toBe(7);
+});
+
+test('held bills belong to their cashier, and a stale copy cannot overwrite, sell or discard a newer one',async()=>{
+  const {b,bill,sell,stock}=await shop();
+  const cashier=await addUser(b,'cashier'),manager=await addUser(b,'manager'),staff=await addUser(b,'staff');
+  const cart=bill(1),url='/sales/held/'+cart.requestId;
+  expect((await staff.as('PUT',url,holdOf(cart))).status).toBe(403);
+  expect((await cashier.as('PUT',url,{...holdOf(cart),payments:cart.payments})).status).toBe(400);
+  expect((await cashier.as('PUT',url,{...holdOf(cart),billDiscountPaise:80000})).status).toBe(400);
+  expect((await cashier.as('PUT','/sales/held/'+crypto.randomUUID(),holdOf(cart))).status).toBe(409);
+  expect((await cashier.as('PUT',url,holdOf(cart))).status).toBe(200);
+  expect((await manager.as('GET','/sales/held')).body).toEqual([]);
+  expect((await manager.as('GET',url)).status).toBe(404);
+  expect((await manager.as('POST',url+'/discard',{version:1})).status).toBe(404);
+  expect((await manager.as('PUT',url,holdOf(bill(),'Taken',1))).status).toBe(409);
+  expect((await manager.as('POST','/sales',{...bill(),held:{id:cart.requestId,version:1}})).status).toBe(409);
+  // The owner resumes it and holds it again with two pieces; the cashier still has the first copy.
+  expect((await b.desktop('GET','/sales/held')).body).toHaveLength(1);
+  expect((await b.desktop('PUT',url,holdOf(bill(2),'Two',1))).body.version).toBe(2);
+  expect((await cashier.as('PUT',url,holdOf(bill(3),'Old',1))).status).toBe(409);
+  expect((await cashier.as('POST','/sales',cart)).status).toBe(409);
+  expect((await cashier.as('POST',url+'/discard',{version:1})).status).toBe(409);
+  expect((await cashier.as('GET','/sales/held')).body).toMatchObject([{label:'Two',pieces:2,version:2}]);
+  expect((await cashier.as('POST',url+'/discard',{version:2})).status).toBe(201);
+  expect((await cashier.as('POST',url+'/discard',{version:2})).status).toBe(201);
+  expect((await sell({...bill(2),held:{id:cart.requestId,version:2}})).status).toBe(409);
+  expect(stock()).toBe(10);
+});

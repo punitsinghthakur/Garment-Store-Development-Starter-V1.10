@@ -20,7 +20,7 @@ try {
   const sample=await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Upgrade survivor', quantity: 7 });
   const from = (await api(page, 'GET', '/status')).body.schemaVersion;
   let variantId,oldReceipt,oldJob;
-  if ([17,18,19,20].includes(from)) {
+  if ([17,18,19,20,21].includes(from)) {
     const dealer=await api(page,'POST','/suppliers',{requestId:crypto.randomUUID(),profile:{name:'Upgrade Dealer',company:'',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
     assert.equal(dealer.status,201);
     const product=await api(page,'POST','/products',{requestId:crypto.randomUUID(),product:{name:'Upgrade Jacket',category:'Jackets',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'M',color:'Red',sku:'UPGRADE-M',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
@@ -28,7 +28,7 @@ try {
     variantId=product.body.variants[0].id;
     const receipt=await api(page,'POST','/purchases',{requestId:crypto.randomUUID(),supplierId:dealer.body.id,invoiceNumber:'UPGRADE-1',invoiceDate:'2025-01-01',lines:[{variantId,quantity:7,unitCostPaise:50000}]});
     assert.equal(receipt.status,201);
-    if(from===20){
+    if(from>=20){
       const sale=await api(page,'POST','/sales',{requestId:crypto.randomUUID(),lines:[{variantId,quantity:2,ratePaise:75000}],
         payments:[{mode:'cash',amountPaise:150000}]});
       assert.equal(sale.status,201);
@@ -79,12 +79,12 @@ try {
     try {
       assert.deepEqual(db.pragma('foreign_key_check'),[]);
       assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
-      const batch=from===20?5:from===19?4:7;
+      const batch=from>=20?5:from===19?4:7;
       assert.deepEqual(db.prepare(`SELECT m.id,m.quantity,m.source_type,b.available_quantity AS batch,i.available_quantity AS balance
         FROM stock_movements m JOIN purchase_batches b ON b.id=m.batch_id JOIN inventory_balances i
         ON i.variant_id=m.variant_id AND i.store_id=m.store_id WHERE m.variant_id=?`).all(variantId),
         [{id:1,quantity:7,source_type:'purchase',batch,balance:from===19?6:from===18?9:batch}]);
-      if(from===20){
+      if(from>=20){
         assert.deepEqual(JSON.parse(db.prepare('SELECT receipt FROM sales WHERE id=?').pluck().get(oldReceipt.id)),oldReceipt);
         assert.deepEqual(db.prepare('SELECT sample_id,sale_id,status FROM print_jobs WHERE id=?').get(oldJob),
           {sample_id:sample.body.id,sale_id:null,status:'accepted'});

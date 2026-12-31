@@ -1,9 +1,10 @@
+import {HeldBills,HoldDialog} from './HeldBills';
 import {InvoiceHistory,InvoiceView} from './InvoiceHistory';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,Divider,Stack,TextField,Typography} from '@mui/material';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useDeferredValue,useEffect,useRef,useState} from 'react';
 import {formatRupees as money,barcodeSchema,type ScanResult,PAGE_SIZE,parseRupees,rupeesInput,saleSchema,
-  type ConfirmSale,type SaleReceipt,type VariantListItem,type VariantPage} from '@garment/contracts';
+  type ConfirmSale,type HeldBill,type SaleReceipt,type VariantListItem,type VariantPage} from '@garment/contracts';
 import {useT,type TextKey} from '../i18n';
 import {ApiError,platform} from '../platform';
 import {ErrorBanner,Loading,PageHeader,Section} from '../ui';
@@ -13,30 +14,70 @@ type Row={key:string;item:Item;qty:string;rate:string;discount:string};
 const labels={cash:'posCash',upi:'posUpi',card:'posCard'} as const;
 const modes=['cash','upi','card'] as const;
 const blank={cash:'',upi:'',card:''};
+type Held={id:string;version:number;label:string};
+type Saved={requestId:string;rows:Row[];discount:string;paid:typeof blank;held:Held|null;sent:ConfirmSale|null};
+/** The open bill is kept on this device for each user, so closing the app does not lose it. Nothing is sent by itself. */
+const cartKey=(user:string)=>'pos-cart-1:'+user;
+function readCart(user:string):Saved{
+  try{
+    const saved=JSON.parse(localStorage.getItem(cartKey(user))??'null') as Saved|null;
+    if(saved&&Array.isArray(saved.rows)&&saved.rows.length&&saved.requestId&&saved.paid)return saved;
+  }catch{/* unreadable: start empty */}
+  return {requestId:crypto.randomUUID(),rows:[],discount:'',paid:blank,held:null,sent:null};
+}
+function writeCart(user:string,cart:Saved){
+  try{
+    if(cart.rows.length)localStorage.setItem(cartKey(user),JSON.stringify(cart));
+    else localStorage.removeItem(cartKey(user));
+  }catch{/* storage full or blocked: the bill still works on screen */}
+}
 const decimal={htmlInput:{inputMode:'decimal' as const,maxLength:14}};
 const amount=(value:string)=>value.trim()?parseRupees(value)??-1:0;
+const refused=(e:Error|null)=>e instanceof ApiError&&[400,403,404,409].includes(e.status);
 const desc=(v:Item)=>[v.sku,v.size,v.color].filter(Boolean).join(' · ');
 const search=(q:string,page:number)=>platform.request('GET','/variants?'+new URLSearchParams({q,page:String(page)})) as Promise<VariantPage>;
 
-export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:boolean}){
+export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gst?:boolean;userId:string}){
   const t=useT(),client=useQueryClient();
   const input=useRef<HTMLInputElement>(null);
   const [query,setQuery]=useState(''),[page,setPage]=useState(0);
   const q=useDeferredValue(query.trim());
-  const [rows,setRows]=useState<Row[]>([]),[discount,setDiscount]=useState('');
-  const [paid,setPaid]=useState(blank);
-  const [review,setReview]=useState<ConfirmSale|null>(null);
-  const [requestId,setRequestId]=useState(()=>crypto.randomUUID());
+  const [first]=useState(()=>readCart(userId));
+  const [rows,setRows]=useState(first.rows),[discount,setDiscount]=useState(first.discount);
+  const [paid,setPaid]=useState(first.paid);
+  const [held,setHeld]=useState(first.held);
+  // Set from the moment a confirmation leaves until its answer is known, also across a restart.
+  const [sent,setSent]=useState(first.sent);
+  const [review,setReview]=useState<ConfirmSale|null>(first.sent);
+  const [requestId,setRequestId]=useState(first.requestId);
+  const [holding,setHolding]=useState(false),[clearing,setClearing]=useState(false),[heldDone,setHeldDone]=useState(false);
+  const stale=useRef(first.rows.length>0);
   const [notice,setNotice]=useState<TextKey|null>(null);
   const [scanning,setScanning]=useState(0);
   const list=useQuery({queryKey:['pos',q,page],enabled:active&&online&&gst===false,queryFn:()=>search(q,page),retry:false});
   const save=useMutation({
     networkMode:'always',retry:false,
     mutationFn:(body:ConfirmSale)=>platform.request('POST','/sales',body) as Promise<SaleReceipt>,
-    onSuccess:()=>{setReview(null);setRequestId(crypto.randomUUID());setRows([]);setDiscount('');setPaid(blank);setQuery('');setPage(0);setNotice(null);void client.invalidateQueries();},
-    onError:()=>void client.invalidateQueries({queryKey:['pos']})
+    onSuccess:()=>{empty();void client.invalidateQueries();},
+    onError:e=>{if(refused(e))setSent(null);void client.invalidateQueries({queryKey:['pos']});}
   });
-  useEffect(()=>{if(active&&!gst&&!save.data&&!review)input.current?.focus();},[active,gst,save.data,review]);
+  function empty(){
+    setReview(null);setSent(null);setHeld(null);setRequestId(crypto.randomUUID());setRows([]);setDiscount('');setPaid(blank);
+    setQuery('');setPage(0);setNotice(null);
+  }
+  useEffect(()=>writeCart(userId,{requestId,rows,discount,paid,held,sent}),[userId,requestId,rows,discount,paid,held,sent]);
+  // A bill kept from an earlier session shows old prices and stock until each item is read again.
+  useEffect(()=>{
+    if(!active||!online||gst!==false||!stale.current)return;
+    stale.current=false;
+    void (async()=>{
+      for(const {id,sku} of new Map(first.rows.map(r=>[r.item.id,r.item])).values()){
+        const item=(await search(sku,0)).items.find(v=>v.id===id);
+        if(item)setRows(old=>old.map(r=>r.item.id===id?{...r,item}:r));
+      }
+    })().catch(()=>{/* the server checks price and stock again on confirmation */});
+  },[active,online,gst,first]);
+  useEffect(()=>{if(active&&!gst&&!save.data&&!review&&!holding)input.current?.focus();},[active,gst,save.data,review,holding]);
   if(!active)return null;
   if(save.data)return <Section title={t('posSaved')} actions={<Button variant="contained" onClick={save.reset}>{t('posNew')}</Button>}>
     <InvoiceView receipt={save.data} online={online}/>
@@ -47,7 +88,7 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
   function add(v:Item,separate=false){
     if(!v.stock){setNotice('posShort');return;}
     const key=crypto.randomUUID();
-    setNotice(null);
+    setNotice(null);setHeldDone(false);
     setRows(old=>{
       const match=!separate&&old.find(r=>r.item.id===v.id&&r.rate===rupeesInput(v.pricePaise)&&!r.discount&&/^\d+$/.test(r.qty));
       if(match)return old.map(r=>r===match?{...r,item:v,qty:String(Number(r.qty)+1)}:r);
@@ -88,14 +129,30 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
   const short=(v:Item)=>lines.reduce((n,l)=>n+(l.variantId===v.id?l.quantity:0),0)>stock(v);
   const invalid=lines.some((l,i)=>!l.quantity||l.quantity>1000||l.ratePaise<=0||l.ratePaise>rows[i].item.mrpPaise||
     l.discountPaise<0||l.quantity*l.ratePaise<=l.discountPaise)||billDiscountPaise<0||total<=0;
-  const draft={requestId,lines,billDiscountPaise,payments};
+  const draft:ConfirmSale={requestId,lines,billDiscountPaise,payments,...(held&&{held:{id:held.id,version:held.version}})};
   const ready=online&&!scanning&&!invalid&&!rows.some(r=>short(r.item))&&due===0&&
     saleSchema.safeParse(draft).success;
-  const declined=save.error instanceof ApiError&&[400,403,404,409].includes(save.error.status);
-  const locked=save.isPending||(save.isError&&!declined);
+  const declined=refused(save.error);
+  const locked=save.isPending||!!sent;
+  function confirm(){
+    if(!review)return;
+    // Written before the request leaves: a crash now must end in a retry of this bill, never in a new one.
+    writeCart(userId,{requestId,rows,discount,paid,held,sent:review});
+    setSent(review);
+    save.mutate(review);
+  }
+  function resume(bill:HeldBill){
+    setRequestId(crypto.randomUUID());
+    setHeld({id:bill.id,version:bill.version,label:bill.label});
+    setRows(bill.lines.map(l=>({key:crypto.randomUUID(),item:l.item,qty:String(l.quantity),rate:rupeesInput(l.ratePaise),
+      discount:l.discountPaise?rupeesInput(l.discountPaise):''})));
+    setDiscount(bill.billDiscountPaise?rupeesInput(bill.billDiscountPaise):'');
+    setPaid(blank);setNotice(null);setHeldDone(false);
+  }
   function cancel(){if(!locked){setReview(null);save.reset();}}
   return <>
-    <PageHeader title={t('posTitle')} actions={<InvoiceHistory online={online}/>}/>
+    <PageHeader title={t('posTitle')} actions={<><HeldBills online={online} busy={rows.length>0} onResume={resume}/><InvoiceHistory online={online}/></>}/>
+    {heldDone&&<Alert severity="success" onClose={()=>setHeldDone(false)}>{t('heldDone')}</Alert>}
     <Box sx={{display:'grid',gap:2,gridTemplateColumns:{xs:'minmax(0,1fr)',md:'minmax(0,0.9fr) minmax(0,1.1fr)'},alignItems:'start',overflowWrap:'anywhere'}}>
       <Box sx={{position:{md:'sticky'},top:{md:80},minWidth:0}}><Section>
         <Stack spacing={1.5}>
@@ -121,7 +178,10 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
         </Stack>
       </Section></Box>
       <Stack spacing={2} sx={{minWidth:0}}>
-        <Section title={t('posCart')+' · '+rows.length}>
+        <Section title={t('posCart')+' · '+rows.length+(held?.label?' · '+held.label:'')} actions={!!rows.length&&<>
+          <Button size="small" color="error" onClick={()=>setClearing(true)}>{t('posClear')}</Button>
+          <Button size="small" variant="outlined" disabled={!online||invalid} onClick={()=>setHolding(true)}>{t('heldHold')}</Button>
+        </>}>
           {!rows.length&&<Typography color="text.secondary">{t('posEmpty')}</Typography>}
           <Stack spacing={2} divider={<Divider/>}>
             {rows.map(({item:v,key,qty,rate,discount:d},i)=><Stack key={key} spacing={1.25}>
@@ -135,7 +195,7 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
               {short(v)&&<Alert severity="warning">{t('posShort')}</Alert>}
               <Stack direction="row" sx={{alignItems:'center',flexWrap:'wrap'}}>
                 <Button size="small" onClick={()=>add(v,true)}>{t('posSeparate')}</Button>
-                <Button color="error" size="small" onClick={()=>setRows(rows.filter(r=>r.key!==key))}>{t('purchaseRemove')}</Button>
+                <Button color="error" size="small" onClick={()=>{if(rows.length===1)empty();else setRows(rows.filter(r=>r.key!==key));}}>{t('purchaseRemove')}</Button>
                 <Typography sx={{ml:'auto',fontWeight:700}}>{!invalid&&money(lines[i].quantity*lines[i].ratePaise-lines[i].discountPaise)}</Typography>
               </Stack>
             </Stack>)}
@@ -156,6 +216,17 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
         </Section>}
       </Stack>
     </Box>
+    {holding&&<HoldDialog id={held?.id??requestId} label={held?.label??''} online={online} paid={payments.length>0}
+      body={{requestId,version:held?.version??0,lines,billDiscountPaise}}
+      onClose={()=>setHolding(false)} onHeld={()=>{setHolding(false);empty();setHeldDone(true);}}/>}
+    <Dialog open={clearing} onClose={()=>setClearing(false)}>
+      <DialogTitle>{t('posClear')}</DialogTitle>
+      <DialogContent>{t('posClearAsk')} {held&&t('posClearHeld')}</DialogContent>
+      <DialogActions>
+        <Button onClick={()=>setClearing(false)}>{t('cancel')}</Button>
+        <Button color="error" variant="contained" onClick={()=>{setClearing(false);empty();}}>{t('posClear')}</Button>
+      </DialogActions>
+    </Dialog>
     <Dialog open={!!review} onClose={cancel} fullWidth maxWidth="xs">
       <DialogTitle>{t('posReview')}</DialogTitle>
       <DialogContent><Stack spacing={1.5} sx={{overflowWrap:'anywhere'}}>
@@ -164,12 +235,12 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
         <Typography>{t('posDiscount')} {rupeesInput(billDiscountPaise)}</Typography>
         <Typography variant="h2">{t('posTotal')} · {money(total)}</Typography>
         {payments.map(p=><Typography key={p.mode}>{t(labels[p.mode])} {rupeesInput(p.amountPaise)}</Typography>)}
-        {save.error&&<Alert severity="error">{t(declined?'posBlocked':'posUnknown')}</Alert>}
+        {(declined||(sent&&!save.isPending))&&<Alert severity="error">{t(!declined?'posUnknown':save.error?.message==='Held bill changed'?'heldChanged':'posBlocked')}</Alert>}
         {!online&&<Alert severity="warning">{t('offline')}</Alert>}
       </Stack></DialogContent>
       <DialogActions>
         <Button disabled={locked} onClick={cancel}>{t('cancel')}</Button>
-        <Button variant="contained" disabled={!online||save.isPending||declined} onClick={()=>{if(review)save.mutate(review);}}>{t(save.isError?'retry':'posConfirm')}</Button>
+        <Button variant="contained" disabled={!online||save.isPending||declined} onClick={confirm}>{t(sent&&!save.isPending?'retry':'posConfirm')}</Button>
       </DialogActions>
     </Dialog>
   </>;

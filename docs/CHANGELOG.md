@@ -1,6 +1,12 @@
 # Documentation and application changelog
 
+## 2026-12-31 — v0.5.0-alpha.3 (branch build, unreleased)
+- F13 migration 22 adds held bills: hold with an optional name, resume, hold again or discard. No stock is reserved. A held bill can become one sale only.
+- The open bill returns after the app closes. An unanswered confirmation returns for a manual retry with its original request ID.
+- Billing has Clear bill. Removing the last item also clears the discount and payment amounts.
+
 ## 2026-12-31 — v0.5.0-alpha.2 (branch build, unreleased)
+- GitHub CI 52967915268 and Windows installer 52967915377 passed at 05fe2bd.
 - F14 migration 21 adds bill history with invoice number search, and PDF or system printing of a saved bill in A4, 80mm and 58mm. Reprints need confirmation and are marked as a copy. Printing never repeats the sale. Cashiers see their own bills, administrators see all.
 - Desktop, POS and upgrade E2E cover a failed print and retry, all three paper sizes, and preservation of earlier receipts and print jobs.
 

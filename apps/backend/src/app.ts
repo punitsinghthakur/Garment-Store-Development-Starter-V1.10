@@ -1,5 +1,6 @@
 import { confirmSale } from './sales';
-import { saleSchema,salePrintSchema,saleQuery } from '@garment/contracts';
+import { discardHeld,holdSale,listHeld,readHeld } from './held-sales';
+import { discardHeldSchema,holdSchema,saleSchema,salePrintSchema,saleQuery } from '@garment/contracts';
 import { moveStock } from './stock-transfers';
 import { readCount,recordCount } from './physical-counts';
 import { changeReminder, runStockReminders, readStockAlerts } from './stock-alerts';
@@ -16,7 +17,7 @@ import {
   Inject,
   Patch,
   Query,
-  ParseIntPipe,
+  ParseIntPipe, ParseUUIDPipe,
   Injectable,
   Module,
   Param,
@@ -228,6 +229,23 @@ class ApiController {
   saleHistory(@Query(new Zod(saleQuery)) q:z.infer<typeof saleQuery>,@Req() req:Req) {
     return this.prints.history(this.purchases.storeId(req.user.id),isAdministrator(req.user.role)?null:req.actor,q.q,q.page);
   }
+  // Before sales/:id, which would otherwise take "held" for an ID.
+  @Allow('device') @Needs('sales.bill') @Get('sales/held')
+  heldBills(@Req() req:Req) {
+    return listHeld(this.store,this.purchases.storeId(req.user.id),isAdministrator(req.user.role)?null:req.actor);
+  }
+  @Allow('device') @Needs('sales.bill') @Get('sales/held/:id')
+  heldBill(@Param('id') id:string,@Req() req:Req) {
+    return readHeld(this.store,this.purchases.storeId(req.user.id),isAdministrator(req.user.role)?null:req.actor,id);
+  }
+  @Allow('device') @Needs('sales.bill') @Put('sales/held/:id')
+  hold(@Param('id',ParseUUIDPipe) id:string,@Body(new Zod(holdSchema)) input:z.infer<typeof holdSchema>,@Req() req:Req) {
+    return holdSale(this.store,this.purchases.storeId(req.user.id),isAdministrator(req.user.role),id,input,req.actor);
+  }
+  @Allow('device') @Needs('sales.bill') @Post('sales/held/:id/discard')
+  discardBill(@Param('id') id:string,@Body(new Zod(discardHeldSchema)) b:z.infer<typeof discardHeldSchema>,@Req() req:Req) {
+    return discardHeld(this.store,this.purchases.storeId(req.user.id),isAdministrator(req.user.role),id,b.version,req.actor);
+  }
   @Allow('device') @Needs('sales.bill') @Get('sales/:id')
   saleDetails(@Param('id') id:string,@Req() req:Req) {
     return this.prints.details(this.purchases.storeId(req.user.id),isAdministrator(req.user.role)?null:req.actor,id);
@@ -238,7 +256,7 @@ class ApiController {
   }
   @Allow('device') @Needs('sales.bill') @Post('sales')
   sell(@Body(new Zod(saleSchema)) input:z.infer<typeof saleSchema>,@Req() req:Req) {
-    return confirmSale(this.store,this.purchases.storeId(req.user.id),input,req.actor,req.channel);
+    return confirmSale(this.store,this.purchases.storeId(req.user.id),input,req.actor,req.channel,isAdministrator(req.user.role));
   }
 
   @Allow('device') @Needs('stock.manage') @Post('inventory/:id/transfer')

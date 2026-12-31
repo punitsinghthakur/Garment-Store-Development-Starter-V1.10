@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { api, arg, nav, onFailure, open, quit, setup, shots, target } from './lib.mjs';
+import { api, arg, nav, onFailure, open, quit, setup, shots, signIn, target } from './lib.mjs';
 
 const dataRoot=fs.mkdtempSync(path.join(os.tmpdir(),'garment-pos-'));
 const dir=path.join(shots,'pos');
@@ -135,6 +135,83 @@ try {
   assert.equal(inventory.find(v=>v.variantId===a.id).available,1);
   assert.equal(inventory.find(v=>v.variantId===b.id).available,3);
   await page.getByText(/Scan a barcode or select/).waitFor();
+
+  // Hold a bill, resume it, then close the app with it open.
+  const quantity=field(/Quantity/),heldButton=page.getByRole('button',{name:/^Held bills/});
+  const held=async()=>(await api(page,'GET','/sales/held')).body;
+  await enter(b.sku);
+  await quantity.fill('2');
+  await field(/Actual rate/).fill('700');
+  await field(/Cash ₹/).fill('1400');
+  await button('Hold bill').click();
+  await field(/Name or note/).fill('Red bag');
+  await page.getByText(/Payment amounts are not kept/).waitFor();
+  await shot('hold-phone');
+  await page.getByRole('dialog').getByRole('button',{name:'Hold bill'}).click();
+  await page.getByText('Bill held',{exact:true}).waitFor();
+  await enter(b.sku);
+  await quantity.waitFor();
+  await button('Hold bill').click();
+  await page.getByRole('dialog').getByRole('button',{name:'Hold bill'}).click();
+  await page.getByText('Bill held',{exact:true}).waitFor();
+  assert.equal((await held()).length,2);
+  await heldButton.click();
+  const bills=page.getByTestId('held-bill');
+  await shot('held-bills-phone');
+  await bills.filter({hasText:'No name'}).getByRole('button',{name:'Discard'}).click();
+  await button('Yes, discard').click();
+  await bills.filter({hasText:'No name'}).waitFor({state:'detached'});
+  await bills.filter({hasText:'Red bag'}).getByRole('button',{name:'Resume'}).click();
+  await page.getByText(/Cart · 1 · Red bag/).waitFor();
+  assert.equal(await quantity.inputValue(),'2');
+  assert.equal(await field(/Actual rate/).inputValue(),'700');
+  assert.equal(await field(/Cash ₹/).inputValue(),'');
+  await field(/Cash ₹/).fill('1400');
+  await page.getByRole('button',{name:'हिंदी'}).click();
+  for(const width of [360,390,430,1093,1366,1920]){
+    await size(width,844);
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Resumed bill overflow at '+width);
+  }
+  await size(390,844);
+  await shot('resumed-phone-hi');
+  await button('English').click();
+  await page.waitForTimeout(500);
+  const reopen=async()=>{
+    await quit(app);
+    ({app,page}=await open(target(arg('exe'),dataRoot)));
+    await signIn(page);
+    await page.getByTestId('shop-name').waitFor();
+    await nav(page,'Billing');
+  };
+  await reopen();
+  await page.getByText(/Cart · 1 · Red bag/).waitFor();
+  assert.equal(await page.getByLabel(/Cash ₹/).inputValue(),'1400');
+  const press=name=>page.getByRole('button',{name,exact:true});
+  await press('Review bill').click();
+  // Every answer to the confirmation is lost, and the app closes before a retry.
+  await page.evaluate(()=>{
+    const original=window.fetch.bind(window);
+    window.fetch=async(url,options)=>{
+      const response=await original(url,options);
+      if(options?.method==='POST'&&String(url).endsWith('/sales'))throw new Error('Lost confirmation');
+      return response;
+    };
+  });
+  await press('Confirm sale').click();
+  await page.getByText(/Confirmation pending/).waitFor();
+  assert.equal((await sales()).total,2);
+  await reopen();
+  await page.getByText(/Confirmation pending/).waitFor();
+  assert(await press('Cancel').isDisabled());
+  assert.equal((await sales()).total,2);
+  await press('Try again').click();
+  await page.getByText('Sale recorded',{exact:true}).waitFor();
+  assert.equal((await sales()).total,2);
+  assert.deepEqual(await held(),[]);
+  assert.equal((await api(page,'GET','/inventory')).body.items.find(v=>v.variantId===b.id).available,1);
+  await press('New bill').click();
+  await page.getByText(/Scan a barcode or select/).waitFor();
+  console.log('PASS hold, resume, discard, open bill after restart, lost confirmation across restart gives one sale');
   console.log('PASS invoice search, failed print, A4 retry, 80mm and 58mm copies, one sale and unchanged balances');
   console.log('PASS barcode, stock limit, separate rates, discounts, navigation, six widths in both languages, split payment, lost response retry, receipt and stock');
 } catch(e) { await onFailure(page,dataRoot,e); }

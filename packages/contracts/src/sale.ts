@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_PAISE } from './catalog';
 import { MAX_RECEIPT_TOTAL } from './purchase';
+import type { VariantListItem } from './catalog';
 import type { PrintJob } from './index';
 
 export const saleQuery=z.object({
@@ -21,15 +22,37 @@ export interface SalePage {
 export interface SaleDetails {receipt:SaleReceipt;job:PrintJob|null}
 
 const amount=z.number().int().min(0).max(MAX_RECEIPT_TOTAL);
-export const saleSchema=z.object({
-  requestId:z.string().uuid(),
-  lines:z.array(z.object({
+const linesSchema=z.array(z.object({
     variantId:z.string().uuid(), quantity:z.number().int().min(1).max(1000),
     ratePaise:z.number().int().min(1).max(MAX_PAISE), discountPaise:amount.default(0)
-  }).strict()).min(1).max(100),
+  }).strict()).min(1).max(100);
+const heldVersion=z.number().int().min(1);
+export const saleSchema=z.object({
+  requestId:z.string().uuid(),
+  lines:linesSchema,
+  /** The held bill this cart came from. */
+  held:z.object({id:z.string().uuid(),version:heldVersion}).strict().optional(),
   billDiscountPaise:amount.default(0),
   payments:z.array(z.object({mode:z.enum(['cash','upi','card']),amountPaise:amount.min(1)}).strict()).min(1).max(3)
 }).strict().refine(s=>new Set(s.payments.map(p=>p.mode)).size===s.payments.length,'Duplicate payment method');
+
+export const MAX_HELD_BILLS=50;
+/** `requestId` is the cart's own ID; version 0 is a cart that was never held. */
+export const holdSchema=z.object({
+  requestId:z.string().uuid(),version:z.number().int().min(0),label:z.string().trim().max(60).default(''),
+  lines:linesSchema,billDiscountPaise:amount.default(0)
+}).strict();
+export const discardHeldSchema=z.object({version:heldVersion}).strict();
+export type HoldSale=z.infer<typeof holdSchema>;
+export interface HeldSummary {
+  id:string;version:number;label:string;pieces:number;totalPaise:number;at:string;cashier:string;
+}
+export interface HeldBill {
+  id:string;version:number;label:string;billDiscountPaise:number;
+  lines:(HoldSale['lines'][number]&{
+    item:Pick<VariantListItem,'id'|'product'|'sku'|'size'|'color'|'pricePaise'|'mrpPaise'|'stock'>;
+  })[];
+}
 
 export type ConfirmSale=z.infer<typeof saleSchema>;
 export interface SaleReceipt {

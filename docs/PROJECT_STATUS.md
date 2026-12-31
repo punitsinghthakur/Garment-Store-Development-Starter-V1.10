@@ -5,15 +5,26 @@ Current milestone: **M05 in progress (local branch `m05-pos`, installed version 
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
+## M05 Hold and resume bills (v0.5.0-alpha.3, 2026-12-31)
+- [x] F13 migration 22. Hold bill saves the cart on the shop PC with an optional name. It reserves no stock, posts no money and takes no invoice number. Payment amounts are not kept. A cashier sees their own held bills, an administrator all of them. Up to 50 open bills per user.
+- [x] Resuming only reads the bill. It closes inside the sale transaction, so two counters cannot sell the same held bill twice. A stale copy cannot overwrite, sell or discard a newer one. Discarded bills keep their record.
+- [x] The open bill is also kept on the device for each user and returns after the app closes. If the app closed while a confirmation was unanswered, the same bill opens for a manual retry with its original request ID. Nothing is sent by itself. This copy is not part of a shop backup; held bills are.
+- [x] Node 24 full suite 100/100 (11 files), lint, typecheck and build. Development UI 9/9, catalog 8/8, access 9/9, dealers, purchases and POS E2E passed. Packaged alpha.3 passed POS E2E and the unpacked alpha.2 → alpha.3 upgrade with 14 desktop checks, pre-migration backup and restore.
+- One POS run and one purchases run timed out starting Electron while a second app was starting on this 8 GB PC. Both passed when repeated alone; no assertion failed.
+- [x] Reviewed [hold](screenshots/v0.5.0-alpha.3/hold-phone.png), [held bills](screenshots/v0.5.0-alpha.3/held-bills-phone.png) and [resumed bill in Hindi](screenshots/v0.5.0-alpha.3/resumed-phone-hi.png).
+- [x] Built unsigned artifacts/v0.5.0-alpha.3/GarmentStorePOC-Setup-0.5.0-alpha.3-x64.exe locally. Verified SHA-256 571dc59b57f1ac4b6958b1635f733f1fec65e52bbf19308ee33cc6726ec0b267. Installed shop remains at v0.4.0-alpha.5.
+- [ ] Not Run — setup execution and same-version repair, remote CI for alpha.3, physical Android, scanner, paper print, accountant review and owner PC review.
+- [ ] Next in M05: optional customer and credit, GST billing rules, price exception approval and cancellation reversal.
+
 ## M05 Bill history, PDF and reprint (v0.5.0-alpha.2, 2026-12-31)
+- [x] GitHub CI 52967915268 (8/8 jobs) and Windows installer 52967915377 passed at 05fe2bd.
 - [x] F14 migration 21 lets a print job belong to a saved sale. Billing → Bill history searches by invoice number, 20 per page. A cashier sees only their own bills; an administrator sees the whole shop. After the app is closed, a confirmed bill can be found here instead of being entered again.
 - [x] Save a PDF or send to a system printer in A4, 80mm or 58mm. Printing reads the saved receipt and never writes sale, payment or stock. Once a print was accepted or its result is unknown, the next one needs confirmation and is marked COPY / प्रतिलिपि. A failed print can be repeated without that mark. The PDF is stored in the shop PC's receipts folder; a paired client requests it but does not download it.
 - [x] Node 24 full suite 97/97 (11 files), lint, typecheck and build. Electron POS, desktop upgrade, access 9/9, purchases, catalog 8/8, dealers and UI 9/9 passed on the development build.
 - [x] Packaged alpha.2 passed POS E2E (blocked PDF folder, retry, A4/80mm/58mm, one sale, unchanged stock) and the unpacked v0.5.0-alpha.1 → alpha.2 upgrade with 14 desktop checks, pre-migration backup and restore. The earlier paid receipt and technical print job were preserved.
 - [x] Reviewed [bill history](screenshots/v0.5.0-alpha.2/printed-history-phone.png), [A4](screenshots/v0.5.0-alpha.2/invoice-A4.pdf) and [58mm copy](screenshots/v0.5.0-alpha.2/invoice-58mm.pdf).
 - [x] Built unsigned artifacts/v0.5.0-alpha.2/GarmentStorePOC-Setup-0.5.0-alpha.2-x64.exe locally. Verified SHA-256 8be0d45171cf81ac786d92716e537cbd4b13262177f74ee7d5646db613ac2fe9. Installed shop remains at v0.4.0-alpha.5.
-- [ ] Not Run — setup execution and same-version repair, remote CI for alpha.2, paper printing on any size, physical Android, scanner, accountant review and owner PC review. The 58mm and 80mm page is a fixed 200 mm long, so short bills leave blank paper and long bills use several pages. Check this on a real roll printer.
-- [ ] Next in M05: persistent hold/resume of an unconfirmed cart, optional customer and credit, GST billing rules, price exception approval and cancellation reversal. An unconfirmed cart is still lost when the app closes.
+- [ ] Not Run — setup execution and same-version repair, paper printing on any size, physical Android, scanner, accountant review and owner PC review. The 58mm and 80mm page is a fixed 200 mm long, so short bills leave blank paper and long bills use several pages. Check this on a real roll printer.
 
 ## M05 Billing (v0.5.0-alpha.1, 2026-12-31)
 - [x] GitHub CI 52961920618 and Windows installer 52961920549 passed at e20b239.
