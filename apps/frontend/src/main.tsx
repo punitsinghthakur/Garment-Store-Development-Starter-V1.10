@@ -8,6 +8,7 @@ import { Home, type ProductAction } from './features/Home';
 import { Products } from './features/Products';
 import { Dealers } from './features/Dealers';
 import { Stock } from './features/Stock';
+import { Pos } from './features/Pos';
 import { Pairing } from './features/Pairing';
 import { Samples } from './features/Samples';
 import { Settings } from './features/Settings';
@@ -19,7 +20,7 @@ import { AppShell, LanguageButton, PublicLayout, type NavItem } from './ui/Shell
 import { AppTheme } from './ui/theme';
 
 const isPhone = platform.kind === 'android';
-type Page = 'home' | 'products' | 'stock' | 'dealers' | 'test' | 'settings';
+type Page = 'home' | 'pos' | 'products' | 'stock' | 'dealers' | 'test' | 'settings';
 
 /** Cannot be dismissed by accident: the code is not shown a second time. */
 function RecoveryCodeDialog({ code, onDone }: { code: string; onDone(): void }) {
@@ -38,7 +39,7 @@ function RecoveryCodeDialog({ code, onDone }: { code: string; onDone(): void }) 
   );
 }
 
-const icons = { home: 'home', products: 'products', stock: 'list', dealers: 'shop', test: 'test', settings: 'settings' } as const;
+const icons = { home: 'home', pos: 'cart', products: 'products', stock: 'list', dealers: 'shop', test: 'test', settings: 'settings' } as const;
 
 function Main({ store, language, onSignOut, onDisconnect }: { store?: StoreProfile; language: React.ReactNode; onSignOut(): void; onDisconnect(): void }) {
   const t = useT();
@@ -64,7 +65,8 @@ function Main({ store, language, onSignOut, onDisconnect }: { store?: StoreProfi
   const canDealers = !!user && isAdministrator(user.role) && permissions.includes('purchases.manage');
   const canStock = permissions.includes('stock.view') || permissions.includes('stock.manage');
   const canPurchase = canDealers && permissions.includes('cost.view');
-  const pages: Page[] = ['home', ...(catalog ? (['products'] as const) : []), ...(canStock ? (['stock'] as const) : []), ...(canDealers ? (['dealers'] as const) : []), ...(permissions.includes('sales.bill') ? (['test'] as const) : []), 'settings'];
+  const canBill=permissions.includes('sales.bill');
+  const pages: Page[] = ['home', ...(canBill ? (['pos'] as const) : []), ...(catalog ? (['products'] as const) : []), ...(canStock ? (['stock'] as const) : []), ...(canDealers ? (['dealers'] as const) : []), ...(canBill ? (['test'] as const) : []), 'settings'];
   const current = pages.includes(page) ? page : 'home';
   const connection = online ? { tone: 'success' as const, label: t('live') }
     : status.data || isPhone ? { tone: 'error' as const, label: t('offline') } : { tone: 'neutral' as const, label: t('starting') };
@@ -74,6 +76,7 @@ function Main({ store, language, onSignOut, onDisconnect }: { store?: StoreProfi
       {canStock && (current==='home'||current==='stock') && <StockAlertsPanel canManage={permissions.includes('stock.manage')} key={current} home={current==='home'} online={online}/>}
       {current === 'home' && <Home status={status.data} online={online} catalog={catalog} onProducts={(action) => go('products', action)} onBackups={() => go('settings', null, 'backups')} />}
       {current === 'products' && <Products key={visit.n} online={online} start={visit.action} />}
+      {canBill && <Pos active={current==='pos'} online={online} gst={store?.gstRegistered}/>}
       {current === 'stock' && <Stock canPrice={permissions.includes('cost.view')} canManage={permissions.includes('stock.manage')} key={visit.n} online={online} canPurchase={canPurchase} canPay={permissions.includes('accounts.manage')} />}
       {current === 'dealers' && <Dealers key={visit.n} online={online} />}
       {current === 'test' && <Samples online={online} />}

@@ -1,6 +1,8 @@
 # Documentation and application changelog
 
-## 2026-12-31 — M05 development (unreleased)
+## 2026-12-31 — v0.5.0-alpha.1 (branch build, unreleased)
+- F13/F14 Billing adds barcode and SKU entry, product search, separate rates per SKU, discounts, split payment, confirmation and a saved receipt view. The cashier can retry an uncertain confirmation with the original request ID while the dialog is open. No automatic offline submission.
+- Server CI 52959202420 passed at 044877e. Added a separate POS Electron test and screenshots to the CI matrix.
 - F13/F21 migration 20 adds a server transaction for fully paid non-GST walk-in sales. It records the invoice, line prices, distributed discounts, payment split, stock allocations, journal, audit and local outbox together. No installer or shop database change in this checkpoint.
 
 ## 2026-12-31 — v0.4.0-alpha.5 (branch build, unreleased)

@@ -220,7 +220,8 @@ export class CatalogService {
     const row = this.sql(
         `SELECT bc.code, v.id AS variantId, p.id AS productId, p.name AS product, coalesce(b.name, '') AS brand,
            coalesce(s.name, '') AS size, coalesce(c.name, '') AS color, v.sku, v.mrp_paise AS mrpPaise, v.price_paise AS pricePaise,
-           v.active AND p.active AS active
+           v.active AND p.active AS active,
+           (SELECT coalesce(sum(available_quantity),0) FROM inventory_balances WHERE variant_id=v.id) AS stock
          FROM barcodes bc JOIN variants v ON v.id = bc.variant_id JOIN products p ON p.id = v.product_id
          LEFT JOIN catalog_terms b ON b.id = p.brand_id LEFT JOIN catalog_terms s ON s.id = v.size_id
          LEFT JOIN catalog_terms c ON c.id = v.color_id WHERE bc.code = ?`,

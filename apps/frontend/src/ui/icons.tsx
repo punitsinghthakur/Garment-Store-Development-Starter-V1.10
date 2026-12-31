@@ -2,6 +2,7 @@ import { SvgIcon, type SvgIconProps } from '@mui/material';
 
 /** Line icons drawn for this app on a 24 px grid. Decorative: the label beside them carries the meaning. */
 const paths = {
+  cart: 'M2 4h3l3 12h11l3-9H6M11 20a1 1 0 1 1-2 0 1 1 0 0 1 2 0M19 20a1 1 0 1 1-2 0 1 1 0 0 1 2 0',
   home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6',
   products: 'M9 4L4 6.5 5.5 11 8 10v10h8V10l2.500 1L20 6.500 15 4a3 3 0 0 1-6 0z',
   test: 'M10 4h4M11 4v6l-5 8a1.500 1.500 0 0 0 1.300 2h9.400a1.500 1.500 0 0 0 1.300-2l-5-8V4M8.500 15h7',

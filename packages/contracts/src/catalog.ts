@@ -205,6 +205,7 @@ export interface ProductPage {
 }
 /** What a scan shows to anyone who may bill or see stock: no cost, no lowest price, no dealer. */
 export interface ScanResult {
+  stock: number;
   code: string;
   variantId: string;
   productId: string;

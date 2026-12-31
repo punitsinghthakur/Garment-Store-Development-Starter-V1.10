@@ -129,6 +129,13 @@ try {
   await nav(page, 'Products').catch(() => {});
   await page.getByRole('navigation').getByRole('button', { name: 'Home' }).focus();
   await page.keyboard.press('Tab');
+  const billing=page.getByRole('navigation').getByRole('button',{name:'Billing',exact:true});
+  assert(await billing.evaluate(button=>button===document.activeElement));
+  await page.keyboard.press('Enter');
+  await page.getByLabel(/Scan barcode or search/).waitFor();
+  assert(await page.getByLabel(/Scan barcode or search/).evaluate(field=>field===document.activeElement));
+  await billing.focus();
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await page.getByTestId('product').first().waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT');

@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { api, arg, nav, onFailure, open, quit, setup, shots, target } from './lib.mjs';
+
+const dataRoot=fs.mkdtempSync(path.join(os.tmpdir(),'garment-pos-'));
+const dir=path.join(shots,'pos');
+fs.mkdirSync(dir,{recursive:true});
+let app,page;
+try {
+  ({app,page}=await open(target(arg('exe'),dataRoot)));
+  const cdp=await page.context().newCDPSession(page);
+  const size=async(width,height)=>{
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    await page.waitForFunction(w=>window.innerWidth===w,width);
+  };
+  const shot=async(name)=>{await page.waitForTimeout(350);await page.screenshot({path:path.join(dir,name+'.png')});};
+  await size(1366,768);
+  await setup(page);
+  const dealer=await api(page,'POST','/suppliers',{requestId:'ui-supplier-001',profile:{name:'Trial Dealer',company:'Trial Trading',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
+  assert.equal(dealer.status,201);
+  const product=await api(page,'POST','/products',{requestId:'ui-product-001',product:{name:'Cotton Shirt',category:'Shirts',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'L',color:'Blue',sku:'UI-L',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null},{size:'XL',color:'Black',sku:'UI-XL',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
+  assert.equal(product.status,201);
+
+  const [a,b]=product.body.variants;
+  const saleStock=await api(page,'POST','/purchases',{requestId:'pos-stock-001',supplierId:dealer.body.id,
+    invoiceNumber:'POS-STOCK',invoiceDate:'2026-01-01',lines:[a,b].map(v=>({variantId:v.id,quantity:4,unitCostPaise:50000}))});
+  assert.equal(saleStock.status,201);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const field=label=>page.getByLabel(label);
+  await nav(page,'Billing');
+  const scan=field(/Scan barcode/);
+  const enter=async code=>{await scan.fill(code);await scan.press('Enter');};
+  await enter(a.barcodes[0].code);
+  await field(/Actual rate/).waitFor();
+  await enter(a.barcodes[0].code);
+  await page.waitForFunction(()=>document.querySelector('input[inputmode="numeric"]')?.value==='2');
+  await field(/Quantity/).fill('5');
+  await page.getByText('Not enough available stock').waitFor();
+  await field(/Quantity/).fill('2');
+  await field(/Actual rate/).fill('750');
+  await button('Separate rate').click();
+  await field(/Actual rate/).nth(1).fill('850');
+  await scan.fill(b.sku);
+  await page.getByRole('button').filter({hasText:b.sku+' ·'}).first().click();
+  await field(/Actual rate/).nth(2).waitFor();
+  await field(/^Discount/).first().fill('50');
+  await field(/Bill discount/).fill('100');
+  await field(/Cash ₹/).fill('1000');
+  await field(/UPI ₹/).fill('1500');
+  assert(await button('Review bill').isDisabled());
+  await field(/Card ₹/).fill('500');
+  await scan.fill('');
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await shot('billing-desktop');
+  const verifyWidths=async()=>{
+    for(const width of [360,390,430,1093,1366,1920]){
+      await size(width,844);
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Billing overflow at '+width);
+    }
+  };
+  await verifyWidths();
+  await size(1366,768);
+  await button('Review bill').scrollIntoViewIfNeeded();
+  await shot('cart-desktop');
+  await nav(page,'Home');
+  await nav(page,'Billing');
+  await button('Review bill').click();
+  await shot('review-desktop');
+  await button('Cancel').click();
+  await size(390,844);
+  await button('हिंदी').click();
+  await verifyWidths();
+  await size(390,844);
+  await field(/बारकोड स्कैन/).scrollIntoViewIfNeeded();
+  await shot('cart-phone-hi');
+  await button('बिल जाँचें').click();
+  await shot('review-phone-hi');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  // Lose the first response after commit. A deliberate retry must use the same request.
+  await page.evaluate(()=>{
+    const original=window.fetch.bind(window);
+    window.fetch=async(url,options)=>{
+      const response=await original(url,options);
+      if(options?.method==='POST'&&String(url).endsWith('/sales')&&response.ok){
+        window.fetch=original;
+        throw new Error('Lost confirmation');
+      }
+      return response;
+    };
+  });
+  await button('बिक्री पक्की करें').click();
+  await page.getByText(/पुष्टि बाकी है/).waitFor();
+  assert(await button('रद्द करें').isDisabled());
+  await button('फिर से करें').click();
+  await page.getByText('बिक्री दर्ज हुई',{exact:true}).waitFor();
+  await button('English').click();
+  await page.getByText(/Bill total.*3,000/).waitFor();
+  await shot('receipt-phone');
+  const inventory=(await api(page,'GET','/inventory')).body.items;
+  assert.equal(inventory.find(v=>v.variantId===a.id).available,1);
+  assert.equal(inventory.find(v=>v.variantId===b.id).available,3);
+  await button('New bill').click();
+  await page.getByText(/Scan a barcode or select/).waitFor();
+  console.log('PASS barcode, stock limit, separate rates, discounts, navigation, six widths in both languages, split payment, lost response retry, receipt and stock');
+} catch(e) { await onFailure(page,dataRoot,e); }
+finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }

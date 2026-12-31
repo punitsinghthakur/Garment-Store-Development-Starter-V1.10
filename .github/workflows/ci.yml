@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [verify, 'e2e', 'e2e:access', 'e2e:catalog', 'e2e:ui', 'e2e:dealers', 'e2e:purchases']
+        check: [verify, 'e2e', 'e2e:access', 'e2e:catalog', 'e2e:ui', 'e2e:dealers', 'e2e:purchases', 'e2e:pos']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,6 +25,12 @@ jobs:
           npm run setup
           npm run build
       - run: npm run ${{ matrix.check }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && matrix.check == 'e2e:pos' }}
+        with:
+          name: POS-UI-Screenshots
+          path: test-results/pos/*.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: ${{ always() && matrix.check == 'e2e:dealers' }}
         with:
