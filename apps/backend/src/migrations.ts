@@ -1,4 +1,4 @@
-import { customerMigration } from './customers';
+import { customerMigration, openingMigration } from './customers';
 import { heldMigration } from './held-sales';
 import { saleMigration } from './sale-migration';
 import { bucketMigration } from './bucket-migration';
@@ -510,4 +510,5 @@ CREATE INDEX sales_history ON sales(store_id,at DESC,id DESC);
 CREATE INDEX sales_actor_history ON sales(store_id,actor,at DESC,id DESC);` },
   { version:22, name:'held-bills', sql:heldMigration },
   { version:23, name:'customers-and-credit', sql:customerMigration },
+  { version:24, name:'customer-opening-balances', sql:openingMigration },
 ];

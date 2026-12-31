@@ -205,11 +205,11 @@ export class CatalogService {
   /** Where a product was bought. The caller has already checked role and PIN. */
   sourcesOf(id: string, viewer: Viewer): ProductSource[] {
     this.store.audit(viewer.actor, 'dealer.reveal', this.product(id, viewer).name);
-    const rows = this.sql(`SELECT r.id AS receipt, r.supplier_name AS name, s.company, s.phone, s.address, r.invoice_number AS invoiceNumber, r.invoice_date AS invoiceDate,
+    const rows = this.sql(`SELECT i.variant_id AS variantId, s.id AS supplierId, s.active AS supplierActive, r.id AS receipt, r.supplier_name AS name, s.company, s.phone, s.address, r.invoice_number AS invoiceNumber, r.invoice_date AS invoiceDate,
         r.received_at AS receivedAt, i.size, i.color, i.quantity+i.bonus AS quantity, i.unit_cost_paise AS unitCostPaise, r.awaiting_invoice AS awaitingInvoice
       FROM valued_purchase_items i JOIN variants v ON v.id = i.variant_id JOIN purchase_history r ON r.id = i.purchase_id JOIN suppliers s ON s.id = r.supplier_id
-      WHERE v.product_id = ? ORDER BY i.sequence DESC LIMIT 200`).all(id) as (Omit<ProductSource, 'awaitingInvoice'> & { awaitingInvoice: number })[];
-    return rows.map(({ unitCostPaise, awaitingInvoice, ...r }) => ({ ...r, awaitingInvoice: !!awaitingInvoice, ...(viewer.can('cost.view') ? { unitCostPaise } : {}) }));
+      WHERE v.product_id = ? ORDER BY i.sequence DESC LIMIT 200`).all(id) as (Omit<ProductSource, 'awaitingInvoice' | 'supplierActive'> & { awaitingInvoice: number; supplierActive: number })[];
+    return rows.map(({ unitCostPaise, awaitingInvoice, supplierActive, ...r }) => ({ ...r, supplierActive: !!supplierActive, awaitingInvoice: !!awaitingInvoice, ...(viewer.can('cost.view') ? { unitCostPaise } : {}) }));
   }
   stockOf(id: string): VariantStock[] {
     return this.sql(`SELECT v.id AS variantId, (SELECT coalesce(sum(available_quantity), 0) FROM inventory_balances WHERE variant_id = v.id) AS stock,

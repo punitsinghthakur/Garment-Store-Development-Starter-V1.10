@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { api, arg, nav, onFailure, open, quit, setup, shots, signIn, target } from './lib.mjs';
+import { api, fits, arg, nav, onFailure, open, quit, setup, shots, signIn, target } from './lib.mjs';
 
 const dataRoot=fs.mkdtempSync(path.join(os.tmpdir(),'garment-pos-'));
 const dir=path.join(shots,'pos');
@@ -57,7 +57,7 @@ try {
   const verifyWidths=async()=>{
     for(const width of [360,390,430,1093,1366,1920]){
       await size(width,844);
-      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Billing overflow at '+width);
+      await fits(page,'Billing at '+width);
     }
   };
   await verifyWidths();
@@ -77,7 +77,7 @@ try {
   await shot('cart-phone-hi');
   await button('बिल जाँचें').click();
   await shot('review-phone-hi');
-  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  await fits(page,'Billing');
   // Lose the first response after commit. A deliberate retry must use the same request.
   await page.evaluate(()=>{
     const original=window.fetch.bind(window);
@@ -170,7 +170,7 @@ try {
   await page.getByRole('button',{name:'हिंदी'}).click();
   for(const width of [360,390,430,1093,1366,1920]){
     await size(width,844);
-    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Resumed bill overflow at '+width);
+    await fits(page,'Resumed bill at '+width);
   }
   await size(390,844);
   await shot('resumed-phone-hi');

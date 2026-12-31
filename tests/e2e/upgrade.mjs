@@ -19,8 +19,8 @@ try {
   await setup(page);
   const sample=await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Upgrade survivor', quantity: 7 });
   const from = (await api(page, 'GET', '/status')).body.schemaVersion;
-  let variantId,oldReceipt,oldJob,oldHold;
-  if ([17,18,19,20,21,22].includes(from)) {
+  let variantId,oldReceipt,oldJob,oldHold,oldCustomer;
+  if ([17,18,19,20,21,22,23].includes(from)) {
     const dealer=await api(page,'POST','/suppliers',{requestId:crypto.randomUUID(),profile:{name:'Upgrade Dealer',company:'',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
     assert.equal(dealer.status,201);
     const product=await api(page,'POST','/products',{requestId:crypto.randomUUID(),product:{name:'Upgrade Jacket',category:'Jackets',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'M',color:'Red',sku:'UPGRADE-M',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
@@ -33,6 +33,13 @@ try {
         payments:[{mode:'cash',amountPaise:150000}]});
       assert.equal(sale.status,201);
       oldReceipt=sale.body;
+      if(from>=23){
+        const customer=await api(page,'POST','/customers',{requestId:crypto.randomUUID(),profile:{name:'Upgrade Customer',phone:'',address:'',note:'',creditLimitPaise:100000}});
+        assert.equal(customer.status,201);
+        oldCustomer=customer.body.id;
+        assert.equal((await api(page,'POST','/sales',{requestId:crypto.randomUUID(),lines:[{variantId,quantity:1,ratePaise:75000}],payments:[],customerId:oldCustomer,creditPaise:75000})).status,201);
+        assert.equal((await api(page,'POST','/customers/'+oldCustomer+'/payments',{requestId:crypto.randomUUID(),amountPaise:25000,mode:'cash',reference:''})).status,201);
+      }
       if(from>=22){
         oldHold=crypto.randomUUID();
         assert.equal((await api(page,'PUT','/sales/held/'+oldHold,{requestId:oldHold,version:0,label:'Before upgrade',lines:[{variantId,quantity:1,ratePaise:75000}]})).status,200);
@@ -83,7 +90,7 @@ try {
     try {
       assert.deepEqual(db.pragma('foreign_key_check'),[]);
       assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
-      const batch=from>=20?5:from===19?4:7;
+      const batch=from>=23?4:from>=20?5:from===19?4:7;
       assert.deepEqual(db.prepare(`SELECT m.id,m.quantity,m.source_type,b.available_quantity AS batch,i.available_quantity AS balance
         FROM stock_movements m JOIN purchase_batches b ON b.id=m.batch_id JOIN inventory_balances i
         ON i.variant_id=m.variant_id AND i.store_id=m.store_id WHERE m.variant_id=?`).all(variantId),
@@ -93,6 +100,10 @@ try {
         assert.deepEqual(db.prepare('SELECT sample_id,sale_id,status FROM print_jobs WHERE id=?').get(oldJob),
           {sample_id:sample.body.id,sale_id:null,status:'accepted'});
         console.log('PASS original paid receipt and technical print job survived upgrade and restore');
+      }
+      if(oldCustomer) {
+        assert.equal(db.prepare("SELECT sum(debit_paise-credit_paise) FROM journal_lines WHERE account='customer_receivable' AND customer_id=?").pluck().get(oldCustomer),50000);
+        console.log('PASS customer credit and collection survived upgrade and restore');
       }
       if(oldHold) {
         assert.deepEqual(db.prepare('SELECT label,status,pieces,customer_id FROM held_sales WHERE id=?').get(oldHold),{label:'Before upgrade',status:'open',pieces:1,customer_id:null});

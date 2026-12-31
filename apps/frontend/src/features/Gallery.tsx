@@ -1,4 +1,4 @@
-import { Box, Button, Card, CardActionArea, Chip, Divider, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardActionArea, Chip, Divider, Paper, Stack, TextField, Typography } from '@mui/material';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
 import { PAGE_SIZE, formatRupees, isAdministrator, type Product, type ProductPage, type ProductSource, type ProductSummary, type VariantStock } from '@garment/contracts';
@@ -9,6 +9,7 @@ import { Empty, ErrorBanner, Icon, Loading, PageHeader, Section, StatusChip } fr
 import { ProductView } from './ProductEditor';
 import { CategoryBar, useTerms } from './Products';
 import { Thumb } from './Thumb';
+import { ReceiptEditor } from './Stock';
 import { PinReveal } from './VariantTable';
 
 const day = (at: string) => new Date(at).toLocaleDateString('en-IN');
@@ -23,6 +24,8 @@ function GalleryItem({ item, online, onBack }: { item: ProductSummary; online: b
   const t = useT();
   const { user, permissions } = useSession();
   const [full, setFull] = useState(false);
+  const [again, setAgain] = useState<ProductSource[]>();
+  const [ordered, setOrdered] = useState(false);
   const query = useQuery({ queryKey: ['product', item.id], queryFn: () => platform.request('GET', `/products/${item.id}`) as Promise<Product> });
   const photo = useQuery({ queryKey: ['photo', item.id], queryFn: () => platform.request('GET', `/products/${item.id}/photo`) as Promise<{ photo: string }> });
   const canStock = permissions.includes('stock.view') || permissions.includes('stock.manage');
@@ -38,6 +41,13 @@ function GalleryItem({ item, online, onBack }: { item: ProductSummary; online: b
     ['galleryPrice', range(p.variants.map((v) => v.pricePaise))],
     ...(stock.data ? [['galleryReceived', received ? day(received) : ''], ['gallerySold', `${stock.data.reduce((n, s) => n + s.sold, 0)} ${t('pieces')}`], ['galleryLastSold', sold ? day(sold) : '']] as [TextKey, string][] : []),
   ] : [];
+  const orderable = new Map(p?.active ? p.variants.filter((v) => v.active).map((v) => [v.id, v]) : []);
+  const canOrder = canStock && permissions.includes('cost.view');
+  // Same dealer, sizes, pieces and rate as that bill; everything stays editable and only a draft order is saved.
+  const lines = [...new Map(again?.map((r) => [r.variantId, r])).values()].flatMap((r) => {
+    const v = orderable.get(r.variantId);
+    return v && p ? [{ variant: { variantId: v.id, productName: p.name, sku: v.sku, size: v.size, color: v.color }, qty: String(r.quantity), cost: r.unitCostPaise ? (r.unitCostPaise / 100).toFixed(2) : '' }] : [];
+  });
   return (
     <>
       <PageHeader title={p?.name ?? item.name} actions={
@@ -84,6 +94,8 @@ function GalleryItem({ item, online, onBack }: { item: ProductSummary; online: b
           )}
           {!!user && isAdministrator(user.role) && permissions.includes('purchases.manage') && (
             <Section title={t('gallerySource')} icon="shop">
+              {ordered && <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setOrdered(false)}>{t('galleryOrdered')}</Alert>}
+              {canOrder && p && !orderable.size && <Alert severity="info" sx={{ mb: 1.5 }}>{t('galleryArchived')}</Alert>}
               <PinReveal<ProductSource> url={`/products/${item.id}/dealers`}>{(rows) => (
                 <Stack spacing={1.5} divider={<Divider />} sx={{ overflowWrap: 'anywhere' }}>
                   {[...new Map(rows.map((r) => [r.receipt, r])).values()].map((r) => (
@@ -95,6 +107,8 @@ function GalleryItem({ item, online, onBack }: { item: ProductSummary; online: b
                         <Typography key={i} variant="body2">{[x.size, x.color].filter(Boolean).join(' / ')} · {x.quantity} {t('pieces')}
                           {x.unitCostPaise !== undefined && ` · ${t('galleryRate')} ${formatRupees(x.unitCostPaise)}${x.awaitingInvoice ? ` (${t('galleryEstimate')})` : ''}`}</Typography>
                       ))}
+                      {canOrder && <Button size="small" variant="outlined" sx={{ mt: 1 }} disabled={!online || !rows.some((x) => x.receipt === r.receipt && orderable.has(x.variantId))}
+                        onClick={() => { setOrdered(false); setAgain(rows.filter((x) => x.receipt === r.receipt)); }}>{t('galleryReorder')}</Button>}
                     </Box>
                   ))}
                 </Stack>
@@ -103,6 +117,8 @@ function GalleryItem({ item, online, onBack }: { item: ProductSummary; online: b
           )}
         </Stack>
       </Box>
+      {again?.[0] && <ReceiptEditor draft online={online} canPay={false} initialLines={lines} onClose={() => setAgain(undefined)} onSaved={() => setOrdered(true)}
+        initialSupplier={again[0].supplierActive ? { id: again[0].supplierId, name: again[0].name } : undefined} />}
     </>
   );
 }

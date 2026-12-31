@@ -1,5 +1,10 @@
 # Documentation and application changelog
 
+## 2026-12-31 — v0.5.0-alpha.5 (branch build, unreleased)
+- F15 migration 24 adds an old balance per customer from the paper book. It is settled before bills and can be taken back with a reason until money is received against it.
+- F35 can start a purchase order draft from a past bill in the gallery, with dealer, sizes, pieces and rate filled in.
+- Width checks in the POS, customer and gallery Electron tests wait up to two seconds after a resize and name the cause of an overflow. CI 52977570384 for alpha.4 had failed on this check at 360 px.
+
 ## 2026-12-31 — v0.5.0-alpha.4 (branch build, unreleased)
 - F15 migration 23 adds customers, credit limits, credit sales with a due date, collections and a statement. Credit is off for a customer until someone who manages accounts sets a limit.
 - F35 adds a photo gallery that keeps sold-out and archived products. Dealer, invoice and rate stay behind the PIN.

@@ -1,6 +1,6 @@
 import { confirmSale } from './sales';
-import { collect,createCustomer,customerDetails,listCustomers,updateCustomer } from './customers';
-import { collectSchema,createCustomerSchema,customerQuery,updateCustomerSchema } from '@garment/contracts';
+import { addOpening,voidOpening,collect,createCustomer,customerDetails,listCustomers,updateCustomer } from './customers';
+import { openingSchema,voidOpeningSchema,collectSchema,createCustomerSchema,customerQuery,updateCustomerSchema } from '@garment/contracts';
 import { discardHeld,holdSale,listHeld,readHeld } from './held-sales';
 import { discardHeldSchema,holdSchema,saleSchema,salePrintSchema,saleQuery } from '@garment/contracts';
 import { moveStock } from './stock-transfers';
@@ -251,6 +251,14 @@ class ApiController {
   @Allow('device') @Needs('sales.bill','accounts.manage') @Post('customers/:id/payments')
   collectPayment(@Param('id') id:string,@Body(new Zod(collectSchema)) b:z.infer<typeof collectSchema>,@Req() req:Req) {
     return collect(this.store,this.purchases.storeId(req.user.id),id,b,req.actor);
+  }
+  @Allow('device') @Needs('accounts.manage') @Post('customers/:id/opening')
+  openingBalance(@Param('id') id:string,@Body(new Zod(openingSchema)) b:z.infer<typeof openingSchema>,@Req() req:Req) {
+    return addOpening(this.store,this.purchases.storeId(req.user.id),id,b,req.actor);
+  }
+  @Allow('device') @Needs('accounts.manage') @Post('customers/:id/opening/void')
+  removeOpening(@Param('id') id:string,@Body(new Zod(voidOpeningSchema)) b:z.infer<typeof voidOpeningSchema>,@Req() req:Req) {
+    return voidOpening(this.store,this.purchases.storeId(req.user.id),id,b,req.actor);
   }
   // Before sales/:id, which would otherwise take "held" for an ID.
   @Allow('device') @Needs('sales.bill') @Get('sales/held')

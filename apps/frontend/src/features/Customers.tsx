@@ -1,7 +1,7 @@
 import {Alert,Box,Button,Chip,Dialog,DialogActions,DialogContent,DialogTitle,Divider,FormControlLabel,MenuItem,Stack,Switch,TextField,Typography} from '@mui/material';
 import {keepPreviousData,useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useDeferredValue,useRef,useState} from 'react';
-import {COLLECT_MODES,CUSTOMER_PAGE_SIZE,customerProfileSchema,formatRupees as money,parseRupees,rupeesInput,SALE_PAGE_SIZE,
+import {COLLECT_MODES,CUSTOMER_PAGE_SIZE,openingSchema,voidOpeningSchema,customerProfileSchema,formatRupees as money,parseRupees,rupeesInput,SALE_PAGE_SIZE,
   type CollectPayment,type Customer,type CustomerDetails,type CustomerPage,type SalePage} from '@garment/contracts';
 import {useT} from '../i18n';
 import {ApiError,platform} from '../platform';
@@ -108,6 +108,40 @@ function CollectDialog({customer:c,online,onClose,onDone}:{customer:Customer;onl
   </Dialog>;
 }
 
+const indiaToday=()=>new Date(Date.now()+330*60_000).toISOString().slice(0,10);
+
+/** Enters what the customer owed in the old book, or takes a wrong entry back. */
+function OpeningDialog({customer:c,openingId,online,onClose}:{customer:Customer;openingId?:string;online:boolean;onClose():void}){
+  const t=useT(),client=useQueryClient(),requestId=useRef(crypto.randomUUID());
+  const [text,setText]=useState(''),[asOf,setAsOf]=useState(indiaToday),[note,setNote]=useState('');
+  const body=openingId?voidOpeningSchema.safeParse({openingId,reason:note})
+    :openingSchema.safeParse({requestId:requestId.current,amountPaise:parseRupees(text)??0,asOf,note});
+  const save=useMutation({retry:false,networkMode:'always',
+    mutationFn:()=>platform.request('POST','/customers/'+c.id+'/opening'+(openingId?'/void':''),body.data),
+    onSuccess:onClose,onSettled:()=>void client.invalidateQueries()});
+  const ready=online&&body.success&&(!!openingId||asOf<=indiaToday())&&!save.isPending;
+  return <Dialog open fullWidth maxWidth="xs" onClose={()=>{if(!save.isPending)onClose();}}>
+    <DialogTitle>{t(openingId?'openingRemove':'openingAdd')} · {c.name}</DialogTitle>
+    <DialogContent><Stack component="form" id="opening-form" spacing={2} sx={{pt:1}} onSubmit={e=>{e.preventDefault();if(ready)save.mutate();}}>
+      <Typography>{t(openingId?'openingRemoveHelp':'openingHelp')}</Typography>
+      {!openingId&&<>
+        <TextField autoFocus required label={t('openingAmount')} value={text} slotProps={{htmlInput:{inputMode:'decimal',maxLength:14}}} onChange={e=>setText(e.target.value)}/>
+        <TextField required type="date" label={t('openingDate')} value={asOf} slotProps={{inputLabel:{shrink:true},htmlInput:{max:indiaToday()}}} onChange={e=>setAsOf(e.target.value)}/>
+      </>}
+      <TextField autoFocus={!!openingId} required={!!openingId} label={t(openingId?'openingReason':'openingNote')} value={note}
+        slotProps={{htmlInput:{maxLength:openingId?240:120}}} onChange={e=>setNote(e.target.value)}/>
+      <ErrorBanner error={save.error}/>
+      {!online&&<Alert severity="warning">{t('offline')}</Alert>}
+    </Stack></DialogContent>
+    <DialogActions>
+      <Button disabled={save.isPending} onClick={onClose}>{t('cancel')}</Button>
+      <Button type="submit" form="opening-form" variant="contained" color={openingId?'error':'primary'} disabled={!ready}>{t(openingId?'openingRemove':'save')}</Button>
+    </DialogActions>
+  </Dialog>;
+}
+
+const ENTRY={sale:'statementSale',payment:'statementPaid',opening:'openingBalance',void:'openingVoided'} as const;
+
 function Pages({page,size,total,setPage}:{page:number;size:number;total:number;setPage(n:number):void}){
   const t=useT();
   return page>0||total>size?<Stack direction="row">
@@ -117,7 +151,9 @@ function Pages({page,size,total,setPage}:{page:number;size:number;total:number;s
 }
 
 function CustomerView({id,online,onBack}:{id:string;online:boolean;onBack():void}){
-  const t=useT(),canBill=useSession().permissions.includes('sales.bill');
+  const t=useT(),{permissions}=useSession(),canBill=permissions.includes('sales.bill'),canOpen=permissions.includes('accounts.manage');
+  // '' adds an old balance, an ID takes that one back.
+  const [opening,setOpening]=useState<string>();
   const [page,setPage]=useState(0),[billPage,setBillPage]=useState(0);
   const [editing,setEditing]=useState(false),[collecting,setCollecting]=useState(false),[done,setDone]=useState(0);
   const detail=useQuery({queryKey:['customer',id,page],enabled:online,placeholderData:keepPreviousData,
@@ -131,6 +167,7 @@ function CustomerView({id,online,onBack}:{id:string;online:boolean;onBack():void
     {!d||!c?detail.isLoading&&<Loading/>:<>
       <Section title={c.name} actions={<>
         <Button disabled={!online} onClick={()=>setEditing(true)}>{t('customerEdit')}</Button>
+        {canOpen&&c.active&&!d.hasOpening&&<Button disabled={!online} onClick={()=>setOpening('')}>{t('openingAdd')}</Button>}
         <Button variant="contained" disabled={!online||!c.balancePaise} onClick={()=>setCollecting(true)}>{t('collect')}</Button>
       </>}>
         <Typography variant="h2" data-testid="customer-balance">{t('customerBalance')} · {money(c.balancePaise)}</Typography>
@@ -140,17 +177,18 @@ function CustomerView({id,online,onBack}:{id:string;online:boolean;onBack():void
       </Section>
       {!!d.openBills.length&&<Section title={t('openBills')}><Stack spacing={1.5} divider={<Divider/>}>
         {d.openBills.map(b=><Box key={b.id} data-testid="open-bill">
-          <Typography sx={{fontWeight:700}}>{b.invoiceNumber} · {money(b.balancePaise)}</Typography>
+          <Typography sx={{fontWeight:700}}>{b.kind==='opening'?[t('openingBalance'),b.invoiceNumber].filter(Boolean).join(' · '):b.invoiceNumber} · {money(b.balancePaise)}</Typography>
           <Typography variant="body2" color={b.overdue?'error':'text.secondary'}>{day(b.at)} · {t('creditGiven')} {money(b.creditPaise)}
             {b.dueDate&&' · '+t('dueDate')+' '+day(b.dueDate)}{b.overdue&&' · '+t('overdue')}</Typography>
+          {b.kind==='opening'&&canOpen&&b.balancePaise===b.creditPaise&&<Button size="small" color="error" disabled={!online} onClick={()=>setOpening(b.id)}>{t('openingRemove')}</Button>}
         </Box>)}
       </Stack></Section>}
       <Section title={t('statement')}>
         {!d.statement.length&&<Typography color="text.secondary">{t('statementNone')}</Typography>}
         <Stack spacing={1.5} divider={<Divider/>}>{d.statement.map(s=><Stack key={s.id} direction="row" sx={{justifyContent:'space-between',gap:1}}>
-          <Box sx={{minWidth:0}}><Typography>{t(s.kind==='sale'?'statementSale':'statementPaid')} · {s.reference}</Typography>
+          <Box sx={{minWidth:0}}><Typography>{t(ENTRY[s.kind])}{s.reference&&' · '+s.reference}</Typography>
             <Typography variant="body2" color="text.secondary">{new Date(s.at).toLocaleString()}</Typography></Box>
-          <Box sx={{textAlign:'right',flexShrink:0}}><Typography sx={{fontWeight:700}}>{s.kind==='sale'?'+ ':'− '}{money(s.debitPaise||s.creditPaise)}</Typography>
+          <Box sx={{textAlign:'right',flexShrink:0}}><Typography sx={{fontWeight:700}}>{s.debitPaise?'+ ':'− '}{money(s.debitPaise||s.creditPaise)}</Typography>
             <Typography variant="body2" color="text.secondary">{t('customerBalance')} {money(s.balancePaise)}</Typography></Box>
         </Stack>)}</Stack>
         <Pages page={page} size={30} total={d.statementTotal} setPage={setPage}/>
@@ -162,6 +200,7 @@ function CustomerView({id,online,onBack}:{id:string;online:boolean;onBack():void
         <Pages page={billPage} size={SALE_PAGE_SIZE} total={bills.data?.total??0} setPage={setBillPage}/>
       </Section>}
       {editing&&<CustomerEditor initial={c} online={online} onClose={()=>setEditing(false)}/>}
+      {opening!==undefined&&<OpeningDialog customer={c} openingId={opening||undefined} online={online} onClose={()=>setOpening(undefined)}/>}
       {collecting&&<CollectDialog customer={c} online={online} onClose={()=>setCollecting(false)} onDone={setDone}/>}
     </>}
   </Stack>;

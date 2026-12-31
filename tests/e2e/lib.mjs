@@ -91,3 +91,17 @@ export async function onFailure(page, dataRoot, error) {
   try { console.error(fs.readFileSync(path.join(dataRoot, 'app.log'), 'utf8').slice(-3000)); } catch { /* no log yet */ }
   process.exitCode = 1;
 }
+
+/** The page must fit the window. React redraws just after a resize, so it gets two seconds to settle; an overflow that stays fails and names its cause. */
+export async function fits(page, what) {
+  const inside = () => document.documentElement.scrollWidth <= window.innerWidth;
+  const first = await page.evaluate(inside);
+  if (first) return;
+  const from = Date.now();
+  try { await page.waitForFunction(inside, null, { timeout: 2000 }); } catch {
+    const wide = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
+      .slice(0, 8).map((e) => e.tagName + '.' + String(e.className).slice(0, 60) + ' ' + Math.round(e.getBoundingClientRect().right)));
+    throw new Error(what + ' overflow: ' + wide.join(' | '));
+  }
+  console.log('NOTE ' + what + ' fitted ' + (Date.now() - from) + ' ms after the resize');
+}

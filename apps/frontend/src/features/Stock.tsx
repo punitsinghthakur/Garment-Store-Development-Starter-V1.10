@@ -82,7 +82,7 @@ function Reorder({item,online,close,saved}:{item:StockItem;online:boolean;close(
   });
   const data=info.data;
   if(qty) return <ReceiptEditor draft online={online} canPay={false} onClose={close} onSaved={saved}
-    initialLine={{variant:item,qty:String(qty),cost:''}}/>;
+    initialLines={[{variant:item,qty:String(qty),cost:''}]}/>;
   return <Dialog open fullWidth maxWidth="xs" onClose={close}>
     <DialogTitle>{t('reorderStock')}</DialogTitle>
     <DialogContent><Stack spacing={1.5}>
@@ -181,16 +181,17 @@ function StockList({online,canManage,canPurchase,canPrice,orders}:{canPrice:bool
   </Section>;
 }
 
-function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay, receipt, initialLine }: { initialLine?:DraftLine; receipt?:PurchaseReceipt; canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
+type DealerChoice = Pick<Supplier,'id'|'name'>;
+export function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay, receipt, initialLines, initialSupplier }: { initialLines?:DraftLine[]; initialSupplier?:DealerChoice; receipt?:PurchaseReceipt; canPay:boolean; onSaved?(): void; draft?: boolean; order?: PurchaseOrder; online: boolean; onClose(): void }) {
   const t = useT(), theme = useTheme(), narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const client = useQueryClient();
   const [defer,setDefer]=useState(false);
   const [attachment,setAttachment]=useState<PhotoDraft>({state:'empty'});
   const [payment,setPayment]=useState(blankPayment);
-  const [supplier, setSupplier] = useState<Supplier | null>(null);
+  const [supplier, setSupplier] = useState<DealerChoice | null>(initialSupplier ?? null);
   const [supplierQ, setSupplierQ] = useState(''), [variantQ, setVariantQ] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState(''), [invoiceDate, setInvoiceDate] = useState(today);
-  const [lines, setLines] = useState<DraftLine[]>(() => initialLine?[initialLine]:receipt ? receipt.lines.filter(l=>l.quantity>0).map(l=>({
+  const [lines, setLines] = useState<DraftLine[]>(() => initialLines ? initialLines : receipt ? receipt.lines.filter(l=>l.quantity>0).map(l=>({
     variant:l,qty:String(l.quantity),cost:(l.unitCostPaise/100).toFixed(2),bonus:String(l.bonus??0),
   })) : order?.lines.filter(l => l.quantity > l.received).map(l => ({
     variant:l, limit:l.quantity-l.received, qty:'', cost:(l.unitCostPaise/100).toFixed(2),
@@ -246,7 +247,7 @@ function ReceiptEditor({ online, onClose, draft, order, onSaved, canPay, receipt
           {order && <><Typography sx={{overflowWrap:'anywhere'}}>{order.supplierName}</Typography><Alert severity="info">{t('poLimit')}</Alert></>}
           <ErrorBanner error={confirm.error} />
           <ErrorBanner error={suppliers.error} onRetry={() => { void suppliers.refetch(); }} />
-          {!order && !receipt && <Autocomplete options={suppliers.data?.items ?? []} loading={suppliers.isFetching} value={supplier}
+          {!order && !receipt && <Autocomplete options={(suppliers.data?.items ?? []) as DealerChoice[]} loading={suppliers.isFetching} value={supplier}
             filterOptions={opts => opts} getOptionLabel={s => s.name} isOptionEqualToValue={(a,b) => a.id===b.id}
             onInputChange={(_, v, reason) => { if(reason==='input' || reason==='clear') setSupplierQ(v); }} onChange={(_,s) => setSupplier(s)}
             renderInput={params => <TextField {...params} label={t('purchaseDealer')} size="small" />} />}

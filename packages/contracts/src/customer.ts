@@ -18,6 +18,13 @@ export const collectSchema=z.object({
   requestId:z.string().uuid(),amountPaise:z.number().int().min(1).max(MAX_RECEIPT_TOTAL),
   mode:z.enum(COLLECT_MODES),reference:text(80).default('')
 }).strict();
+/** Credit given before this program was used, taken from the shop's old book. One total per customer. */
+export const openingSchema=z.object({
+  requestId:z.string().uuid(),amountPaise:z.number().int().min(1).max(MAX_RECEIPT_TOTAL),
+  asOf:z.iso.date(),note:text(120).default('')
+}).strict();
+export const voidOpeningSchema=z.object({openingId:z.string().uuid(),reason:text(240).min(1)}).strict();
+export type OpeningBalance=z.infer<typeof openingSchema>;
 export type CollectPayment=z.infer<typeof collectSchema>;
 export const CUSTOMER_PAGE_SIZE=30;
 export type CustomerProfile=z.infer<typeof customerProfileSchema>;
@@ -30,9 +37,11 @@ export interface Customer extends CustomerProfile {
 export interface CustomerPage {items:Customer[];total:number}
 export interface CustomerDetails {
   customer:Customer;
+  /** False when an old balance may still be entered. */
+  hasOpening:boolean;
   /** Bills with credit left, oldest first: the order in which a payment settles them. */
-  openBills:{id:string;invoiceNumber:string;at:string;dueDate:string|null;creditPaise:number;balancePaise:number;overdue:boolean}[];
+  openBills:{kind:'sale'|'opening';id:string;invoiceNumber:string;at:string;dueDate:string|null;creditPaise:number;balancePaise:number;overdue:boolean}[];
   /** Newest first. */
-  statement:{id:number;at:string;kind:'sale'|'payment';reference:string;debitPaise:number;creditPaise:number;balancePaise:number}[];
+  statement:{id:number;at:string;kind:'sale'|'payment'|'opening'|'void';reference:string;debitPaise:number;creditPaise:number;balancePaise:number}[];
   statementTotal:number;
 }

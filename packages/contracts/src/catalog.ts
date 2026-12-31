@@ -203,6 +203,9 @@ export interface VariantDealer {
 }
 /** Every receipt of a product, newest first; one line per size and colour. Administrators only, after the PIN. */
 export interface ProductSource extends VariantDealer {
+  variantId: string;
+  supplierId: string;
+  supplierActive: boolean;
   company: string;
   address: string;
   size: string;

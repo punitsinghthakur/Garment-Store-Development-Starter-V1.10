@@ -38,6 +38,7 @@ test('sold-out and archived products stay in the gallery; dealer and rate need a
   expect((await b.desktop('POST',url,{pin:'0000'})).status).toBe(403);
   const shown=(await b.desktop('POST',url,{pin:owner.pin})).body;
   expect(shown).toHaveLength(2);
-  expect(shown.find((r:{size:string})=>r.size==='L')).toMatchObject({name:supplier.name,invoiceNumber:'TRIAL-001',invoiceDate:'2025-01-01',color:'Blue',quantity:10,unitCostPaise:50000,awaitingInvoice:false});
+  expect(shown.find((r:{size:string})=>r.size==='L')).toMatchObject({name:supplier.name,invoiceNumber:'TRIAL-001',invoiceDate:'2025-01-01',color:'Blue',quantity:10,unitCostPaise:50000,awaitingInvoice:false,
+    variantId:first.id,supplierId:supplier.id,supplierActive:true});
   expect((await b.desktop('GET','/audit')).body.map((a:{action:string})=>a.action)).toContain('dealer.reveal');
 });

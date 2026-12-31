@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { createHash, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { CUSTOMER_PAGE_SIZE, type CollectPayment, type ConfirmSale, type Customer, type CustomerDetails, type CustomerPage,
-  type CustomerProfile, type createCustomerSchema, type customerQuery, type updateCustomerSchema } from '@garment/contracts';
+  type CustomerProfile, type OpeningBalance, type createCustomerSchema, type customerQuery, type voidOpeningSchema, type updateCustomerSchema } from '@garment/contracts';
 import type { Store } from './store';
 
 export const customerMigration=`
@@ -34,6 +34,27 @@ CREATE TABLE customer_allocations (
 ) STRICT;
 CREATE INDEX allocation_sale ON customer_allocations(sale_id);
 `+['sale_customers','customer_payments','customer_allocations'].map(table=>`
+CREATE TRIGGER ${table}_no_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'immutable customer record'); END;
+CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'immutable customer record'); END;
+`).join('');
+
+export const openingMigration=`
+CREATE TABLE customer_openings (
+  id TEXT PRIMARY KEY,store_id TEXT NOT NULL REFERENCES stores(id),customer_id TEXT NOT NULL REFERENCES customers(id),
+  request_id TEXT NOT NULL,request_hash TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),as_of TEXT NOT NULL,
+  note TEXT NOT NULL,at TEXT NOT NULL,actor TEXT NOT NULL,UNIQUE(store_id,request_id)
+) STRICT;
+CREATE INDEX opening_customer ON customer_openings(customer_id);
+CREATE TABLE opening_voids (
+  opening_id TEXT PRIMARY KEY REFERENCES customer_openings(id),reason TEXT NOT NULL CHECK(length(trim(reason))>0),
+  at TEXT NOT NULL,actor TEXT NOT NULL
+) STRICT;
+CREATE TABLE opening_allocations (
+  payment_id TEXT NOT NULL REFERENCES customer_payments(id),opening_id TEXT NOT NULL REFERENCES customer_openings(id),
+  amount INTEGER NOT NULL CHECK(amount>0),PRIMARY KEY(payment_id,opening_id)
+) STRICT;
+CREATE INDEX opening_paid ON opening_allocations(opening_id);
+`+['customer_openings','opening_voids','opening_allocations'].map(table=>`
 CREATE TRIGGER ${table}_no_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'immutable customer record'); END;
 CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'immutable customer record'); END;
 `).join('');
@@ -114,22 +135,35 @@ export function updateCustomer(store:Store,shop:string,id:string,input:z.infer<t
 export const STATEMENT_SIZE=30;
 export function customerDetails(store:Store,shop:string,id:string,page:number):CustomerDetails {
   const customer=getCustomer(store,shop,id),now=today();
-  const openBills=(openCredit(store,id) as (Omit<CustomerDetails['openBills'][number],'overdue'>)[])
+  const openBills=openCredit(store,id)
     .map(b=>({...b,overdue:!!b.dueDate&&b.dueDate<now}));
-  const statement=store.db.prepare(`SELECT l.id,e.at,CASE e.source_type WHEN 'sale' THEN 'sale' ELSE 'payment' END AS kind,
-    coalesce(s.invoice_number,p.mode||CASE WHEN p.reference='' THEN '' ELSE ' · '||p.reference END,'') AS reference,
+  const statement=store.db.prepare(`SELECT l.id,e.at,CASE e.source_type WHEN 'sale' THEN 'sale' WHEN 'customer_opening' THEN 'opening'
+    WHEN 'customer_opening_void' THEN 'void' ELSE 'payment' END AS kind,
+    coalesce(s.invoice_number,o.note,x.reason,p.mode||CASE WHEN p.reference='' THEN '' ELSE ' · '||p.reference END,'') AS reference,
     l.debit_paise AS debitPaise,l.credit_paise AS creditPaise,sum(l.debit_paise-l.credit_paise) OVER (ORDER BY l.id) AS balancePaise
     FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id
     LEFT JOIN sales s ON e.source_type='sale' AND s.id=e.source_id
     LEFT JOIN customer_payments p ON e.source_type='customer_payment' AND p.id=e.source_id
+    LEFT JOIN customer_openings o ON e.source_type='customer_opening' AND o.id=e.source_id
+    LEFT JOIN opening_voids x ON e.source_type='customer_opening_void' AND x.opening_id=e.source_id
     WHERE l.customer_id=? AND l.account='customer_receivable' ORDER BY l.id DESC LIMIT ? OFFSET ?`)
     .all(id,STATEMENT_SIZE,page*STATEMENT_SIZE) as CustomerDetails['statement'];
   const statementTotal=store.db.prepare("SELECT count(*) FROM journal_lines WHERE customer_id=? AND account='customer_receivable'").pluck().get(id) as number;
-  return {customer,openBills,statement,statementTotal};
+  return {customer,hasOpening:!!liveOpening(store,id),openBills,statement,statementTotal};
 }
-const openCredit=(store:Store,customer:string)=>store.db.prepare(`SELECT s.id,s.invoice_number AS invoiceNumber,s.at,sc.due_date AS dueDate,
+type Opening={id:string;amount:number;as_of:string;note:string;paid:number};
+const liveOpening=(store:Store,customer:string)=>store.db.prepare(`SELECT o.id,o.amount,o.as_of,o.note,
+  coalesce((SELECT sum(a.amount) FROM opening_allocations a WHERE a.opening_id=o.id),0) AS paid FROM customer_openings o
+  WHERE o.customer_id=? AND NOT EXISTS(SELECT 1 FROM opening_voids v WHERE v.opening_id=o.id)`).get(customer) as Opening|undefined;
+type OpenBill=Omit<CustomerDetails['openBills'][number],'overdue'>;
+/** Everything still owed in the order it is settled: the old book balance, then bills from the oldest. */
+function openCredit(store:Store,customer:string):OpenBill[] {
+  const old=liveOpening(store,customer),bills=openSales(store,customer);
+  return old&&old.amount>old.paid?[{kind:'opening',id:old.id,invoiceNumber:old.note,at:old.as_of,dueDate:null,creditPaise:old.amount,balancePaise:old.amount-old.paid},...bills]:bills;
+}
+const openSales=(store:Store,customer:string)=>store.db.prepare(`SELECT 'sale' AS kind,s.id,s.invoice_number AS invoiceNumber,s.at,sc.due_date AS dueDate,
   sc.credit AS creditPaise,${LEFT} AS balancePaise FROM sale_customers sc JOIN sales s ON s.id=sc.sale_id
-  WHERE sc.customer_id=? AND ${LEFT}>0 ORDER BY s.rowid`).all(customer) as {id:string;balancePaise:number}[];
+  WHERE sc.customer_id=? AND ${LEFT}>0 ORDER BY s.rowid`).all(customer) as OpenBill[];
 
 /** Money received later against credit. It settles the oldest bills first and can never exceed what is owed. */
 export function collect(store:Store,shop:string,id:string,input:CollectPayment,actor:string):{id:string;balancePaise:number} {
@@ -150,7 +184,7 @@ export function collect(store:Store,shop:string,id:string,input:CollectPayment,a
     for(const bill of openCredit(store,id)) {
       if(!left) break;
       const n=Math.min(left,bill.balancePaise);
-      db.prepare('INSERT INTO customer_allocations VALUES(?,?,?)').run(payment,bill.id,n);
+      db.prepare(`INSERT INTO ${bill.kind==='opening'?'opening_allocations':'customer_allocations'} VALUES(?,?,?)`).run(payment,bill.id,n);
       left-=n;
     }
     if(left) throw new ConflictException('Customer balance does not match the bills');
@@ -164,6 +198,58 @@ export function collect(store:Store,shop:string,id:string,input:CollectPayment,a
   }).immediate();
   if(result.created) store.bump();
   return {id:result.id,balancePaise:getCustomer(store,shop,id).balancePaise};
+}
+
+/** The balance from the old book. It adds to what is owed without a sale, so it posts against opening equity, not income. */
+export function addOpening(store:Store,shop:string,id:string,input:OpeningBalance,actor:string):{id:string;balancePaise:number} {
+  const db=store.db,digest=hash([id,input.amountPaise,input.asOf,input.note]);
+  const result=db.transaction(()=>{
+    const customer=getCustomer(store,shop,id);
+    const prior=db.prepare('SELECT id,request_hash FROM customer_openings WHERE store_id=? AND request_id=?')
+      .get(shop,input.requestId) as {id:string;request_hash:string}|undefined;
+    if(prior) {
+      if(prior.request_hash!==digest) throw new ConflictException('This old balance was already saved with different details');
+      return {id:prior.id,created:false};
+    }
+    if(!customer.active) throw new ConflictException('This customer is archived');
+    if(input.asOf>today()) throw new BadRequestException('The date cannot be in the future');
+    if(liveOpening(store,id)) throw new ConflictException('An old balance is already entered for this customer');
+    const opening=randomUUID(),at=new Date().toISOString();
+    db.prepare('INSERT INTO customer_openings VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(opening,shop,id,input.requestId,digest,input.amountPaise,input.asOf,input.note,at,actor);
+    postOpening(store,shop,'customer_opening',opening,id,input.amountPaise,at,actor);
+    store.audit(actor,'customer.opening',JSON.stringify({id:opening,customerId:id}));
+    return {id:opening,created:true};
+  }).immediate();
+  if(result.created) store.bump();
+  return {id:result.id,balancePaise:getCustomer(store,shop,id).balancePaise};
+}
+/** Takes back a wrong old balance with a reversing entry. Refused once money was received against it. */
+export function voidOpening(store:Store,shop:string,id:string,input:z.infer<typeof voidOpeningSchema>,actor:string):{balancePaise:number} {
+  const db=store.db;
+  const done=db.transaction(()=>{
+    getCustomer(store,shop,id);
+    const known=db.prepare('SELECT EXISTS(SELECT 1 FROM opening_voids v WHERE v.opening_id=o.id) FROM customer_openings o WHERE o.id=? AND o.customer_id=?')
+      .pluck().get(input.openingId,id) as number|undefined;
+    if(known===undefined) throw new NotFoundException('Old balance not found');
+    if(known) return false;
+    const opening=liveOpening(store,id)!;
+    if(opening.paid) throw new ConflictException('A payment was already received against this old balance');
+    const at=new Date().toISOString();
+    db.prepare('INSERT INTO opening_voids VALUES(?,?,?,?)').run(opening.id,input.reason,at,actor);
+    postOpening(store,shop,'customer_opening_void',opening.id,id,-opening.amount,at,actor);
+    store.audit(actor,'customer.opening.void',JSON.stringify({id:opening.id,customerId:id}));
+    return true;
+  }).immediate();
+  if(done) store.bump();
+  return {balancePaise:getCustomer(store,shop,id).balancePaise};
+}
+function postOpening(store:Store,shop:string,type:string,source:string,customer:string,signed:number,at:string,actor:string) {
+  const entry=randomUUID(),amount=Math.abs(signed);
+  store.db.prepare('INSERT INTO journal_entries VALUES(?,?,?,?,?,?)').run(entry,shop,type,source,at,actor);
+  const post=store.db.prepare('INSERT INTO journal_lines(entry_id,account,customer_id,debit_paise,credit_paise) VALUES(?,?,?,?,?)');
+  post.run(entry,'customer_receivable',customer,signed>0?amount:0,signed>0?0:amount);
+  post.run(entry,'opening_equity',null,signed>0?0:amount,signed>0?amount:0);
 }
 
 /** Checks the customer and the credit limit. Runs inside the sale transaction, so two counters cannot pass the limit together. */

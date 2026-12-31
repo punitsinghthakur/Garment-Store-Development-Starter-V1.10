@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { api, arg, nav, onFailure, open, owner, quit, setup, shots, target } from './lib.mjs';
+import { api, arg, fits, nav, onFailure, open, owner, quit, setup, shots, target } from './lib.mjs';
 
 const dataRoot=fs.mkdtempSync(path.join(os.tmpdir(),'garment-gallery-'));
 const dir=path.join(shots,'gallery');
@@ -21,7 +21,7 @@ try {
   const widths=async what=>{
     for(const width of [360,390,430,1093,1366,1920]){
       await size(width);
-      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),what+' overflow at '+width);
+      await fits(page,what+' at '+width);
     }
   };
   await size(1366,768);
@@ -73,6 +73,28 @@ try {
   await source.filter({hasText:'Ramesh Textiles'}).waitFor();
   for(const text of ['9876500000','Surat','RT-77','2 pcs','₹450'])assert((await source.textContent()).includes(text),text);
   await shot('item-desktop');
+  // Archived: restore it, then order again from the same dealer at the same rate.
+  assert(await button('Order again').isDisabled());
+  await page.getByText(/This product is archived/).waitFor();
+  const now=(await api(page,'GET','/products/'+id)).body.version;
+  assert.equal((await api(page,'PUT','/products/'+id,{version:now,product,active:true})).status,200);
+  await page.getByText(/This product is archived/).waitFor({state:'detached'});
+  await button('Order again').click();
+  const order=page.getByRole('dialog');
+  assert.equal(await page.getByLabel('Choose dealer').or(order.getByRole('combobox').first()).first().inputValue(),'Ramesh Textiles');
+  assert.equal(await page.getByLabel('Ordered quantity').inputValue(),'2');
+  assert.equal(await page.getByLabel(/Agreed rate/).inputValue(),'450.00');
+  await page.getByLabel('Ordered quantity').fill('6');
+  await size(390);
+  await shot('reorder-phone');
+  await button('Save draft').click();
+  await page.getByText(/Draft order saved/).waitFor();
+  await size(1366,768);
+  const orders=(await api(page,'GET','/purchase-orders?q=&page=0')).body.items;
+  assert.equal(orders.length,1);
+  assert.equal(orders[0].supplierName,'Ramesh Textiles');
+  assert.deepEqual(orders[0].lines.map(l=>[l.sku,l.quantity,l.unitCostPaise]),[['GAL-0',6,45000]]);
+  assert.equal((await api(page,'GET','/products/'+id+'/stock')).body[0].stock,0);
   await widths('item');
   await size(390);
   await button('हिंदी').click();

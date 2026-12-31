@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { api, arg, nav, onFailure, open, quit, setup, shots, signIn, target } from './lib.mjs';
+import { api, arg, fits, nav, onFailure, open, quit, setup, shots, signIn, target } from './lib.mjs';
 
 const dataRoot=fs.mkdtempSync(path.join(os.tmpdir(),'garment-customers-'));
 const dir=path.join(shots,'customers');
@@ -21,7 +21,7 @@ const widths=async what=>{
   for(const language of ['हिंदी','English']){
     for(const width of [360,390,430,1093,1366,1920]){
       await size(width);
-      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),what+' overflow at '+width);
+      await fits(page,what+' at '+width);
     }
     await size(390);
     await shot(what+(language==='English'?'-hi':'-en'));
@@ -137,6 +137,30 @@ try {
   await page.evaluate(()=>window.scrollTo(0,0));
   await widths('customer');
   assert.equal((await api(page,'GET','/inventory')).body.items[0].available,3);
+  // The old book: a wrong amount is taken back, the right one is settled before the bill.
+  const old=async amount=>{await button('Add old balance').click();await field(/Old balance ₹/).fill(amount);await field(/Balance as of/).fill('2025-10-01');
+    await field(/Book page/).fill('Red book p.12');await shot('opening');await button('Save').click();};
+  await size(390);
+  await old('9000');
+  await page.getByTestId('customer-balance').filter({hasText:'₹9,300'}).waitFor();
+  assert.equal(await button('Add old balance').count(),0);
+  await button('Remove old balance').click();
+  assert(await page.getByRole('dialog').getByRole('button',{name:'Remove old balance'}).isDisabled());
+  await field(/^Reason/).fill('Typed wrong');
+  await page.getByRole('dialog').getByRole('button',{name:'Remove old balance'}).click();
+  await page.getByTestId('customer-balance').filter({hasText:'₹300'}).waitFor();
+  await old('900');
+  await page.getByTestId('customer-balance').filter({hasText:'₹1,200'}).waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await widths('old-balance');
+  await size(390);
+  await button('Receive payment').click();
+  await field(/Amount received/).fill('1000');
+  await button('Save payment').click();
+  await page.getByTestId('customer-balance').filter({hasText:'₹200'}).waitFor();
+  assert.equal(await page.getByTestId('open-bill').count(),1);
+  assert.equal(await button('Add old balance').count(),0);
+  console.log('PASS old balance added, corrected, settled first');
   console.log('PASS collection with a lost answer is saved once, oldest bill settled, statement, six widths in both languages');
 } catch(e) { await onFailure(page,dataRoot,e); }
 finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }

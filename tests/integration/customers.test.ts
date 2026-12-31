@@ -21,8 +21,11 @@ const pay=(b:Backend,id:string,amountPaise:number,requestId:string=crypto.random
 function reconcile(b:Backend,id:string,balance:number) {
   const db=b.store.db;
   expect(db.prepare("SELECT coalesce(sum(debit_paise-credit_paise),0) FROM journal_lines WHERE customer_id=? AND account='customer_receivable'").pluck().get(id)).toBe(balance);
-  expect(db.prepare(`SELECT coalesce((SELECT sum(credit) FROM sale_customers WHERE customer_id=?),0)-coalesce((SELECT sum(a.amount)
-    FROM customer_allocations a JOIN customer_payments p ON p.id=a.payment_id WHERE p.customer_id=?),0)`).pluck().get(id,id)).toBe(balance);
+  expect(db.prepare(`SELECT coalesce((SELECT sum(credit) FROM sale_customers WHERE customer_id=?),0)
+    +coalesce((SELECT sum(amount) FROM customer_openings o WHERE customer_id=? AND NOT EXISTS(SELECT 1 FROM opening_voids v WHERE v.opening_id=o.id)),0)
+    -coalesce((SELECT sum(amount) FROM customer_payments WHERE customer_id=?),0)`).pluck().get(id,id,id)).toBe(balance);
+  expect(db.prepare(`SELECT p.id FROM customer_payments p WHERE p.amount!=(SELECT coalesce(sum(amount),0) FROM customer_allocations WHERE payment_id=p.id)
+    +(SELECT coalesce(sum(amount),0) FROM opening_allocations WHERE payment_id=p.id)`).all()).toEqual([]);
   expect(db.prepare('SELECT entry_id FROM journal_lines GROUP BY entry_id HAVING sum(debit_paise)!=sum(credit_paise)').all()).toEqual([]);
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 }
@@ -78,6 +81,39 @@ test('credit needs an active customer within the limit; two counters cannot pass
   expect((await edit(true,1)).status).toBe(409);
   expect((await sell(credit(c.id,60000))).status).toBe(409);
   reconcile(b,c.id,0);
+});
+
+test('old balance is settled before newer bills, counts toward the limit and can be corrected only before a payment',async()=>{
+  const {dir,b,add,credit,sell}=await shop();
+  const c=await add(profile('Asha','98765 43210',150000)),cashier=await addUser(b,'cashier');
+  expect((await sell(credit(c.id,60000))).status).toBe(201);
+  const url='/customers/'+c.id+'/opening',body=(amountPaise:number,extra={})=>({requestId:crypto.randomUUID(),amountPaise,asOf:'2025-10-01',note:'Red book p.12',...extra});
+  expect((await cashier.as('POST',url,body(500))).status).toBe(403);
+  expect((await b.desktop('POST',url,body(500,{asOf:'2099-01-01'}))).status).toBe(400);
+  const wrong=body(900000),saved=await b.desktop('POST',url,wrong);
+  expect(saved.body.balancePaise).toBe(960000);
+  expect((await b.desktop('POST',url,wrong)).body).toEqual(saved.body);
+  expect((await b.desktop('POST',url,body(1000))).status).toBe(409);
+  reconcile(b,c.id,960000);
+  const undo={openingId:saved.body.id,reason:'Typed wrong'};
+  expect((await cashier.as('POST',url+'/void',undo)).status).toBe(403);
+  expect((await b.desktop('POST',url+'/void',{...undo,reason:' '})).status).toBe(400);
+  expect((await b.desktop('POST',url+'/void',undo)).body.balancePaise).toBe(60000);
+  expect((await b.desktop('POST',url+'/void',undo)).body.balancePaise).toBe(60000);
+  reconcile(b,c.id,60000);
+  const right=(await b.desktop('POST',url,body(90000))).body;
+  expect((await sell(credit(c.id,1000))).status).toBe(409);
+  expect((await pay(b,c.id,100000)).body.balancePaise).toBe(50000);
+  expect((await b.desktop('POST',url+'/void',{openingId:right.id,reason:'Late'})).status).toBe(409);
+  reconcile(b,c.id,50000);
+  await b.close();
+  const next=await start(dir),d=(await next.desktop('GET','/customers/'+c.id)).body;
+  expect(d.hasOpening).toBe(true);
+  expect(d.openBills).toMatchObject([{kind:'sale',creditPaise:60000,balancePaise:50000}]);
+  expect(d.statement.map((s:{kind:string})=>s.kind)).toEqual(['payment','opening','void','opening','sale']);
+  expect(d.statement.map((s:{balancePaise:number})=>s.balancePaise)).toEqual([50000,150000,60000,960000,60000]);
+  expect(next.store.db.prepare("SELECT sum(credit_paise-debit_paise) FROM journal_lines WHERE account='opening_equity'").pluck().get()).toBe(90000);
+  expect(()=>next.store.db.exec('DELETE FROM customer_openings')).toThrow(/immutable/);
 });
 
 test('failed collection leaves nothing behind',async()=>{

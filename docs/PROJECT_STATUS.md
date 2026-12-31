@@ -5,7 +5,18 @@ Current milestone: **M05 in progress (local branch `m05-pos`, installed version 
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
+## M05 Old customer balances and reorder from the gallery (v0.5.0-alpha.5, 2026-12-31)
+- [x] F15 migration 24. A role with accounts.manage can enter one old balance per customer from the paper book, with date and note. It posts customer_receivable against opening_equity, never sales or cash, and counts toward the credit limit for new credit. Entry itself is not blocked by the limit.
+- [x] Collections settle the old balance first, then the oldest bill. A wrong old balance is taken back with a reversing entry and a reason, only while nothing was received against it. Records cannot be edited or deleted. Tests reconcile journal, openings, bills and allocations.
+- [x] F35/F08 Order again in the gallery. After the PIN, each past bill can start a purchase order draft with the same dealer, sizes, pieces and rate, all editable. No stock or payable changes. An archived product must be restored first; for an archived dealer another one has to be chosen.
+- [x] Node 24 full suite 106/106 (13 files), lint, typecheck and build. UI, access, catalog, dealers and purchases E2E passed on the development build. Packaged alpha.5 passed POS, customer and gallery E2E and the unpacked alpha.4 → alpha.5 upgrade, with customer credit, collection and a held bill preserved.
+- [x] Reviewed [old balance](screenshots/v0.5.0-alpha.5/old-balance-hi.png), [entry](screenshots/v0.5.0-alpha.5/opening.png) and [reorder](screenshots/v0.5.0-alpha.5/reorder-phone.png).
+- [x] Built unsigned artifacts/v0.5.0-alpha.5/GarmentStorePOC-Setup-0.5.0-alpha.5-x64.exe locally. SHA-256 fcdda22f2c98d1ba4e74874598e5ffba72b76c48ee0f3528e2f3395caae21da8. Installed shop remains at v0.4.0-alpha.5.
+- [ ] Not Run — setup execution and same-version repair, remote CI for alpha.5, physical Android, scanner, paper print, accountant review (including opening_equity) and owner PC review.
+- [ ] Next in M05: GST billing rules, price exception approval and cancellation reversal. Later: advances, due reminders and statement print.
+
 ## M05 Customers, credit and photo gallery (v0.5.0-alpha.4, 2026-12-31)
+- GitHub at 38c5432: Windows installer passed. CI 52977570384 failed in one job, e2e:customers, with "billing-credit overflow at 360"; the other jobs passed. The test measured the width immediately after resizing. The same check passes on this PC, so a redraw delay is the likely cause but not proven. Since alpha.5 the check allows two seconds to settle and names the elements if the overflow stays. Confirm on the alpha.5 CI run.
 - [x] F15 migration 23. Customers have a name, phone, address, note and credit limit. The limit starts at 0, which means no credit, and only a role with accounts.manage can change it. One phone number belongs to one customer.
 - [x] Billing can take part or all of a bill on credit for a chosen customer, with an optional due date. The limit is checked inside the sale transaction, so two counters cannot pass it together. The receipt shows customer, credit and due date. Held bills and the open bill keep the customer.
 - [x] Receive payment settles the oldest bill first and cannot exceed the balance. The balance comes from the journal; tests reconcile journal, bills and allocations. When the answer is lost, only the same payment can be sent again. E2E found that this retry was blocked by the refreshed balance; fixed before the build.
@@ -15,7 +26,6 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] Reviewed [gallery](screenshots/v0.5.0-alpha.4/gallery-phone-hi.png), [gallery item](screenshots/v0.5.0-alpha.4/item-desktop.png), [customer](screenshots/v0.5.0-alpha.4/customer-hi.png) and [credit receipt](screenshots/v0.5.0-alpha.4/credit-A4.pdf).
 - [x] Built unsigned artifacts/v0.5.0-alpha.4/GarmentStorePOC-Setup-0.5.0-alpha.4-x64.exe locally. Verified SHA-256 d0e91f1b15a1adf3dc5ba6a96e656a02a55e7abd0e5a04389d9e8656c97bbaad. Installed shop remains at v0.4.0-alpha.5.
 - [ ] Not Run — setup execution and same-version repair, remote CI for alpha.4, physical Android, scanner, paper print, accountant review and owner PC review.
-- [ ] Next in M05: GST billing rules, price exception approval and cancellation reversal. Later: opening customer balances, advances, due reminders, statement print, and starting a purchase order from the gallery.
 
 ## M05 Hold and resume bills (v0.5.0-alpha.3, 2026-12-31)
 - [x] GitHub CI 52972425280 and Windows installer 52972425240 passed at 2a157d1.
