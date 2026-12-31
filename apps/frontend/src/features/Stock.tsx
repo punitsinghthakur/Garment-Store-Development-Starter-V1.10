@@ -1,5 +1,6 @@
+import {MoveStock} from './MoveStock';
 import { PhysicalCountDialog } from './PhysicalCount';
-import { Checkbox, FormControlLabel, Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Tab, Tabs, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { MenuItem, Checkbox, FormControlLabel, Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Tab, Tabs, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useRef, useState } from 'react';
 import { type ReorderSuggestion, stockRuleSchema, invoiceLineTotal, orderSchema, type OrderPage, type OrderAction, type PurchaseOrder, confirmPurchaseSchema, formatRupees, parseRupees, STOCK_PAGE_SIZE, type StockItem, type StockPage, type PurchasePage, type PurchaseReceipt, type PurchaseSummary, type Supplier, type SupplierPage } from '@garment/contracts';
@@ -102,18 +103,24 @@ function Reorder({item,online,close,saved}:{item:StockItem;online:boolean;close(
 function StockList({online,canManage,canPurchase,canPrice,orders}:{canPrice:boolean;online:boolean;canManage:boolean;canPurchase:boolean;orders():void}) {
   const t = useT();
   const [q, setQ] = useState(''), [page, setPage] = useState(0);
+  const [move,setMove]=useState<StockItem>();
+  const [idle,setIdle]=useState(0);
   const [attention,setAttention]=useState(false);
   const [editing,setEditing]=useState<StockItem[]>();
   const [selected,setSelected]=useState<StockItem[]>();
   const [category,setCategory]=useState<StockItem>();
   const [count,setCount]=useState<StockItem>();
   const [reorder,setReorder]=useState<StockItem>();
-  const params = query(useDeferredValue(q), page)+(attention?'&attention=1':'');
+  const params = query(useDeferredValue(q), page)+(attention?'&attention=1':'')+(idle?'&idleDays='+idle:'');
   const stock = useQuery({ queryKey: ['inventory', params], queryFn: () => platform.request('GET', '/inventory?' + params) as Promise<StockPage>, placeholderData: keepPreviousData });
   const items = stock.data?.items ?? [];
   return <Section>
     <Stack spacing={2} sx={{ minWidth: 0 }}>
       <TextField fullWidth size="small" label={t('stockSearch')} value={q} onChange={e => { setQ(e.target.value); setPage(0); }} />
+      <TextField select size="small" sx={{width:{xs:'100%',sm:260}}} label={t('idleStock')} value={idle} onChange={e=>{setIdle(Number(e.target.value));setPage(0);}}>
+        <MenuItem value={0}>{t('idleAll')}</MenuItem>
+        {[30,60,90,180,365].map(n=><MenuItem key={n} value={n}>{n} {t('idleDays')}</MenuItem>)}
+      </TextField>
       <FormControlLabel label={t('ruleFilter')} control={<Checkbox checked={attention} onChange={e=>{setAttention(e.target.checked);setPage(0);}}/>}/>
       {canManage&&<Stack direction="row" sx={{gap:1,flexWrap:'wrap'}}>
         {selected?<>
@@ -122,7 +129,7 @@ function StockList({online,canManage,canPurchase,canPrice,orders}:{canPrice:bool
         </>:<Button variant="outlined" disabled={!online||!items.length} onClick={()=>setSelected([])}>{t('bulkLimits')}</Button>}
       </Stack>}
       <ErrorBanner error={stock.error} onRetry={() => { void stock.refetch(); }} />
-      {stock.isPending ? <Loading /> : stock.error && !items.length ? null : !items.length ? <Empty icon="products" text={t(attention?'ruleEmpty':'stockEmpty')} /> :
+      {stock.isPending ? <Loading /> : stock.error && !items.length ? null : !items.length ? <Empty icon="products" text={t(idle?'idleEmpty':attention?'ruleEmpty':'stockEmpty')} /> :
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'repeat(2,minmax(0,1fr))' }, gap: 1.5 }}>
           {items.map(v => <Box key={v.variantId} data-testid="stock-card" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 2, minWidth: 0 }}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
@@ -142,6 +149,11 @@ function StockList({online,canManage,canPurchase,canPrice,orders}:{canPrice:bool
               </Box>
             </Stack>
             <Stack direction="row" sx={{alignItems:'center',flexWrap:'wrap',gap:1,mt:1}}>
+              {v.onsite!==v.available&&<Box sx={{width:'100%'}}>
+                <Typography variant="body2">{t('onsite')} · {v.onsite}</Typography>
+                <Typography variant="body2" color="textSecondary">{t('reserved')} {v.reserved} · {t('quarantine')} {v.quarantine} · {t('damaged')} {v.damaged}</Typography>
+              </Box>}
+              {idle>0&&v.lastMovement&&<Typography variant="body2">{t('lastMovement')} · {new Date(v.lastMovement).toLocaleDateString('en-IN')}</Typography>}
               <StatusChip tone={tones[v.level]} label={t(levels[v.level])}/>
               {v.minimum!==null&&<Typography variant="body2" color="textSecondary">
                 {t(v.ruleSource==='category'?'categoryMinimum':v.target===null?'ruleProduct':'ruleMin')} {v.minimum}
@@ -150,6 +162,7 @@ function StockList({online,canManage,canPurchase,canPrice,orders}:{canPrice:bool
               {!selected&&canPurchase&&v.receivable&&v.target!==null&&v.available<v.target&&<Button size="small"
                 disabled={!online||stock.isPlaceholderData} onClick={()=>setReorder(v)}>{t('reorderStock')}</Button>}
               {!selected&&canManage&&v.receivable&&<Stack direction="row" sx={{width:'100%',flexWrap:'wrap',gap:0.5}}>
+                {v.onsite>0&&<Button size="small" variant="contained" disabled={!online||stock.isPlaceholderData} onClick={()=>setMove(v)}>{t('moveStock')}</Button>}
                 <Button size="small" variant="outlined" disabled={!online||stock.isPlaceholderData} onClick={()=>setCount(v)}>{t('countTitle')}</Button>
                 <Button size="small" disabled={!online||stock.isPlaceholderData} onClick={()=>setEditing([v])}>{t('ruleTitle')}</Button>
                 {v.categoryId&&<Button size="small" disabled={!online||stock.isPlaceholderData} onClick={()=>setCategory(v)}>{t('categoryLimits')}</Button>}
@@ -157,6 +170,7 @@ function StockList({online,canManage,canPurchase,canPrice,orders}:{canPrice:bool
             </Stack>
           </Box>)}
         </Box>}
+      {move&&canManage&&<MoveStock item={move} online={online} close={()=>setMove(undefined)}/>}
       {count&&canManage&&<PhysicalCountDialog item={count} online={online} canPrice={canPrice} close={()=>setCount(undefined)}/>}
       {category&&canManage&&<RuleEditor category items={[category]} online={online} close={()=>setCategory(undefined)} saved={()=>setCategory(undefined)}/>}
       {editing&&canManage&&<RuleEditor items={editing} online={online} close={()=>setEditing(undefined)}

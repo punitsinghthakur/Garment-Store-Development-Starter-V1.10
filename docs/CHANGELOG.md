@@ -2,6 +2,7 @@
 
 ## 2026-12-31 — v0.4.0-alpha.5 (branch build, unreleased)
 - F09 migration 19 separates available, reserved, quarantined and damaged pieces held in store. Transfers preserve onsite quantity, record a cost snapshot and use the original batch or count lot. Releasing quarantined or damaged goods for sale or reservation requires inspection.
+- Stock cards show total onsite, available and held quantities. Move stock previews changes and records the reason. Filter available variants by 30, 60, 90, 180 or 365 days without any stock movement. Internal transfers restart this interval.
 
 ## 2026-12-30 — v0.4.0-alpha.4 (branch build, unreleased)
 - CI 52781290709 and Windows installer 52781290513 passed on b82b829.

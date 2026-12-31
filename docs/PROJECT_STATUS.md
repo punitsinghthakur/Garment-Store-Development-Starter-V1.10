@@ -6,9 +6,13 @@ Owner decision 2026-12-29: create a separate trial branch and validate via GitHu
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
 ## Onsite stock and inactivity (v0.4.0-alpha.5, 2026-12-31)
+- [x] Windows Electron UI 9/9 (Hindi and English at 360, 390, 430, 1093, 1366 and 1920 px), catalog 8/8, access 9/9 and dealer E2E passed. Unpacked alpha.4 to alpha.5 upgrade passed 14 desktop checks and pre-migration backup. After migration and restore the original receipt batch (7), surplus lot (2), movement IDs and available balance (9) survived. SQLite integrity and foreign keys checked.
+- [x] Local unsigned installer artifacts/v0.4.0-alpha.5/GarmentStorePOC-Setup-0.4.0-alpha.5-x64.exe built with compression level 3. Verified SHA-256 77b551d368927fce6ee451b5bc08e9d31594fe68cf038278e2738679dbbd88b0.
 - [x] Migration 19 adds paired movements and FIFO allocation for available, reserved, quarantined and damaged stock. Ownership stays with the store. Transfers snapshot the pooled cost without changing total inventory value. Counts adjust available pieces at weighted cost across all onsite pieces. Inspection is required before releasing damaged or quarantined pieces into available or reserved stock.
 - [x] Node 24 purchase integration suite passed 22/22 including replay, stale stock, permission checks, inspection, rollback, count lots, cost, restart and inactivity filtering. Typecheck passed.
-- [ ] UI validation and grouped installer pending.
+- [x] Node 24 full suite 89/89, lint, typecheck, build and purchases Electron E2E passed. Reviewed [reserve](screenshots/v0.4.0-alpha.5/stock-reserve.png), [inspection](screenshots/v0.4.0-alpha.5/release-phone.png) and [stock totals](screenshots/v0.4.0-alpha.5/onsite-phone.png). Of 11 pieces, reserve 4, inspect and release 3, leaving 10 available and 1 reserved.
+- [x] Inventory filters available variants by days since last movement (30/60/90/180/365). Transfers reset this interval. Sales-based ageing awaits sales. Count shortages use reasoned adjustments. A separate missing bucket remains open and dispatch/returns depend on M07.
+- [ ] M04 owner PC review pending. Check stock totals, physical counts, limits, reminders and alert resolution before M05. Not Run on alpha.5 — remote CI, installer execution or repair, Android/LAN, scanner, camera, paper printer, clean/4 GB PC and accountant review.
 
 ## Category rules and physical counts (v0.4.0-alpha.4, 2026-12-30)
 - [x] F09/F10 migration 18. Variant limits take precedence over the product minimum, then category defaults. Alert, inventory and reorder queries share the same rules. Stock managers can compare sellable stock against movement and batch totals. Count history includes unchanged counts. Stale counts, inconsistent balances and variances on uninvoiced receipts are rejected.
@@ -21,7 +25,7 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] One local unsigned installer for the group: `artifacts/v0.4.0-alpha.4/GarmentStorePOC-Setup-0.4.0-alpha.4-x64.exe`, SHA-256 `ee8650730402896c8ebbcff6e3ebe750ab8ce41c0857e9511e6e10b34d1a202f`.
 - [x] Reviewed Claude co-authored b82b829. GitHub CI 52781290709 passed 87 tests, typecheck, UI (9), category limits and counts. Reviewed the phone shortage screenshot. Windows installer 52781290513 passed. Artifact 18252968964 matched the manifest and log SHA-256 `3c70b7a0ca20c505e134f569acc701e384a92310fc98e22499a2e88fb17327e7`. Local EXE checksum also matched its own manifest.
 - [ ] Not Run for alpha.4 — installation on owner PC, physical Android/LAN, barcode hardware, camera, paper printer, clean/4 GB PC and accountant review.
-- [ ] Owner PC review of M04. Open M04 scope: stock buckets other than sellable, and dead stock.
+- [ ] Owner PC review of M04. See alpha.5 above for stock buckets and inactivity.
 
 ## Stock controls and reorder drafts (v0.4.0-alpha.3, 2026-12-30)
 - [x] Migration 17 and F10/F24 API checkpoint. Node 24 `scripts/verify.mjs test tests/integration/purchases.test.ts` passed 17/17, including permissions, clock boundaries, snooze and resume, stale writes, atomic bulk rules and expected receipts. No installer for this checkpoint.

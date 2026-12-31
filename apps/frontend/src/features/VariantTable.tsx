@@ -1,3 +1,4 @@
+import {bucketLabels} from './MoveStock';
 import {
   Box, Button, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, Tooltip, Typography,
@@ -101,7 +102,7 @@ export function HistoryDialog({ v, onClose }: { v: VariantListItem; onClose(): v
           <ErrorBanner error={stock.error} />
           {stock.isPending ? <Loading rows={2} /> : stock.data?.length === 0 ? <Typography color="textSecondary">{t('stockHistoryEmpty')}</Typography> : (
             <Table size="small"><TableBody>
-              {stock.data?.map((m) => <TableRow key={m.id} data-testid="movement"><TableCell>{new Date(m.at).toLocaleString()}</TableCell><TableCell>{m.kind === 'purchase' ? t('purchases') : m.kind === 'count' ? t('countTitle') : m.kind}</TableCell><TableCell align="right" sx={{ fontWeight: 700 }}>{m.quantity > 0 ? '+' : ''}{m.quantity}</TableCell></TableRow>)}
+              {stock.data?.map((m) => <TableRow key={m.id} data-testid="movement"><TableCell>{new Date(m.at).toLocaleString()}</TableCell><TableCell>{m.kind === 'purchase' ? t('purchases') : m.kind === 'count' ? t('countTitle') : m.kind==='transfer'?t(bucketLabels[m.bucket]):m.kind}</TableCell><TableCell align="right" sx={{ fontWeight: 700 }}>{m.quantity > 0 ? '+' : ''}{m.quantity}</TableCell></TableRow>)}
             </TableBody></Table>
           )}
           {canPrice && <Typography variant="h3">{t('history')}</Typography>}

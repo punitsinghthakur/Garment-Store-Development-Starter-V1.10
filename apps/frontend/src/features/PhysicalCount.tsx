@@ -22,7 +22,7 @@ export function PhysicalCountDialog({item,online,canPrice,close}:{item:StockItem
   const expected=data?.available;
   const counted=/^\d+$/.test(qty)?Number(qty):undefined;
   const difference=counted!==undefined&&expected!==undefined?counted-expected:undefined;
-  const opening=expected===0&&!!counted;
+  const opening=data?.onsite===0&&!!counted;
   const mismatch=data&&(data.movements!==expected||data.batches!==expected);
   const parsed=physicalCountSchema.safeParse({requestId,expected,counted,reason,revision:data?.revision,
     unitCostPaise:opening?parseRupees(cost):undefined});
@@ -50,6 +50,7 @@ export function PhysicalCountDialog({item,online,canPrice,close}:{item:StockItem
         {query.isPending&&online&&<Loading/>}
         {data&&<>
           <Box sx={{p:1.5,bgcolor:'action.hover',borderRadius:2}}>
+            {data.onsite!==expected&&<Typography>{t('onsite')} · {data.onsite}</Typography>}
             {([['availableStock',expected],['movementSum',data.movements],['batchSum',data.batches]] as const).map(([key,n])=>
               <Stack key={key} direction="row" sx={{justifyContent:'space-between',gap:1}}>
                 <Typography variant="body2">{t(key)}</Typography><Typography sx={{fontWeight:700}}>{n}</Typography>
