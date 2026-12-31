@@ -1,6 +1,7 @@
 # Documentation and application changelog
 
 ## 2026-12-31 — v0.4.0-alpha.5 (branch build, unreleased)
+- All seven CI jobs (52950673093) and Windows packaging (52950673082) passed at 10ec7f7. Verified downloaded installer checksum and reviewed stock screenshots. Owner PC review pending.
 - F09 migration 19 separates available, reserved, quarantined and damaged pieces held in store. Transfers preserve onsite quantity, record a cost snapshot and use the original batch or count lot. Releasing quarantined or damaged goods for sale or reservation requires inspection.
 - Stock cards show total onsite, available and held quantities. Move stock previews changes and records the reason. Filter available variants by 30, 60, 90, 180 or 365 days without any stock movement. Internal transfers restart this interval.
 
