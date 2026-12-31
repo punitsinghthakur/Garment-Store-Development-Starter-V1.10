@@ -1,3 +1,4 @@
+import {InvoiceHistory,InvoiceView} from './InvoiceHistory';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,Divider,Stack,TextField,Typography} from '@mui/material';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useDeferredValue,useEffect,useRef,useState} from 'react';
@@ -16,23 +17,6 @@ const decimal={htmlInput:{inputMode:'decimal' as const,maxLength:14}};
 const amount=(value:string)=>value.trim()?parseRupees(value)??-1:0;
 const desc=(v:Item)=>[v.sku,v.size,v.color].filter(Boolean).join(' · ');
 const search=(q:string,page:number)=>platform.request('GET','/variants?'+new URLSearchParams({q,page:String(page)})) as Promise<VariantPage>;
-
-function Receipt({receipt,reset}:{receipt:SaleReceipt;reset():void}){
-  const t=useT();
-  return <Section title={t('posSaved')} actions={<Button variant="contained" onClick={reset}>{t('posNew')}</Button>}>
-    <Stack spacing={1.5} sx={{overflowWrap:'anywhere'}}>
-      <Alert severity="success">{receipt.invoiceNumber} · {new Date(receipt.at).toLocaleString()}</Alert>
-      <Typography>{receipt.storeName} · {t('posPolicy')}</Typography>
-      {receipt.lines.map((l,i)=><Box key={i}>
-        <Typography sx={{fontWeight:700}}>{l.name} · {l.sku} · {l.size} {l.color}</Typography>
-        <Typography>{l.quantity} × {money(l.ratePaise)} {l.discountPaise+l.billDiscountPaise>0&&' − '+money(l.discountPaise+l.billDiscountPaise)} = {money(l.totalPaise)}</Typography>
-      </Box>)}
-      <Divider/>
-      <Typography variant="h2">{t('posTotal')} · {money(receipt.totalPaise)}</Typography>
-      {receipt.payments.map(p=><Typography key={p.mode}>{t(labels[p.mode])} {rupeesInput(p.amountPaise)}</Typography>)}
-    </Stack>
-  </Section>;
-}
 
 export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:boolean}){
   const t=useT(),client=useQueryClient();
@@ -54,9 +38,11 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
   });
   useEffect(()=>{if(active&&!gst&&!save.data&&!review)input.current?.focus();},[active,gst,save.data,review]);
   if(!active)return null;
-  if(save.data)return <Receipt receipt={save.data} reset={save.reset}/>;
+  if(save.data)return <Section title={t('posSaved')} actions={<Button variant="contained" onClick={save.reset}>{t('posNew')}</Button>}>
+    <InvoiceView receipt={save.data} online={online}/>
+  </Section>;
   if(gst===undefined)return <Loading/>;
-  if(gst)return <Alert severity="info">{t('posGst')}</Alert>;
+  if(gst)return <Stack spacing={2}><Alert severity="info">{t('posGst')}</Alert><InvoiceHistory online={online}/></Stack>;
 
   function add(v:Item,separate=false){
     if(!v.stock){setNotice('posShort');return;}
@@ -109,7 +95,7 @@ export function Pos({active,online,gst}:{active:boolean;online:boolean;gst?:bool
   const locked=save.isPending||(save.isError&&!declined);
   function cancel(){if(!locked){setReview(null);save.reset();}}
   return <>
-    <PageHeader title={t('posTitle')}/>
+    <PageHeader title={t('posTitle')} actions={<InvoiceHistory online={online}/>}/>
     <Box sx={{display:'grid',gap:2,gridTemplateColumns:{xs:'minmax(0,1fr)',md:'minmax(0,0.9fr) minmax(0,1.1fr)'},alignItems:'start',overflowWrap:'anywhere'}}>
       <Box sx={{position:{md:'sticky'},top:{md:80},minWidth:0}}><Section>
         <Stack spacing={1.5}>

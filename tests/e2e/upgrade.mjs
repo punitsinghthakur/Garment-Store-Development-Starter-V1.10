@@ -17,10 +17,10 @@ try {
   app = opened.app;
   const { page } = opened;
   await setup(page);
-  await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Upgrade survivor', quantity: 7 });
+  const sample=await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Upgrade survivor', quantity: 7 });
   const from = (await api(page, 'GET', '/status')).body.schemaVersion;
-  let variantId;
-  if ([17,18,19].includes(from)) {
+  let variantId,oldReceipt,oldJob;
+  if ([17,18,19,20].includes(from)) {
     const dealer=await api(page,'POST','/suppliers',{requestId:crypto.randomUUID(),profile:{name:'Upgrade Dealer',company:'',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
     assert.equal(dealer.status,201);
     const product=await api(page,'POST','/products',{requestId:crypto.randomUUID(),product:{name:'Upgrade Jacket',category:'Jackets',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'M',color:'Red',sku:'UPGRADE-M',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
@@ -28,6 +28,23 @@ try {
     variantId=product.body.variants[0].id;
     const receipt=await api(page,'POST','/purchases',{requestId:crypto.randomUUID(),supplierId:dealer.body.id,invoiceNumber:'UPGRADE-1',invoiceDate:'2025-01-01',lines:[{variantId,quantity:7,unitCostPaise:50000}]});
     assert.equal(receipt.status,201);
+    if(from===20){
+      const sale=await api(page,'POST','/sales',{requestId:crypto.randomUUID(),lines:[{variantId,quantity:2,ratePaise:75000}],
+        payments:[{mode:'cash',amountPaise:150000}]});
+      assert.equal(sale.status,201);
+      oldReceipt=sale.body;
+      const job=await api(page,'POST','/print-jobs',{requestId:crypto.randomUUID(),sampleId:sample.body.id,printer:'Save as PDF file'});
+      assert.equal(job.status,201);
+      oldJob=job.body.id;
+      let state=job.body;
+      const until=Date.now()+60000;
+      while(['printing','queued'].includes(state.status)&&Date.now()<until){
+        await page.waitForTimeout(250);
+        state=(await api(page,'GET','/print-jobs/'+oldJob)).body;
+      }
+      assert.equal(state.status,'accepted');
+      assert(fs.existsSync(path.join(dataRoot,'receipts',oldJob+'-1.pdf')));
+    }
     if (from===18 || from===19) {
       const route='/inventory/'+variantId+'/count';
       const {revision,available}= (await api(page,'GET',route)).body;
@@ -45,6 +62,13 @@ try {
   }
   await quit(app);
   app = null;
+  if(oldJob){
+    const old=new Database(path.join(dataRoot,'data','store.sqlite'),{readonly:true,fileMustExist:true});
+    try {
+      assert.equal(old.prepare('SELECT status FROM print_jobs WHERE id=?').pluck().get(oldJob),'accepted');
+    } finally {old.close();}
+    console.log('PASS original technical PDF and committed status before upgrade');
+  }
   console.log(`PASS old program made a shop with database version ${from}`);
   const r = spawnSync(process.execPath, ['tests/e2e/desktop.mjs', ...(newExe?['--exe',newExe]:[]), '--data', dataRoot, '--expect', 'Upgrade survivor'], { cwd: root, stdio: 'inherit' });
   assert.equal(r.status, 0);
@@ -55,10 +79,17 @@ try {
     try {
       assert.deepEqual(db.pragma('foreign_key_check'),[]);
       assert.equal(db.pragma('integrity_check',{simple:true}),'ok');
+      const batch=from===20?5:from===19?4:7;
       assert.deepEqual(db.prepare(`SELECT m.id,m.quantity,m.source_type,b.available_quantity AS batch,i.available_quantity AS balance
         FROM stock_movements m JOIN purchase_batches b ON b.id=m.batch_id JOIN inventory_balances i
         ON i.variant_id=m.variant_id AND i.store_id=m.store_id WHERE m.variant_id=?`).all(variantId),
-        [{id:1,quantity:7,source_type:'purchase',batch:from===19?4:7,balance:from===19?6:from===18?9:7}]);
+        [{id:1,quantity:7,source_type:'purchase',batch,balance:from===19?6:from===18?9:batch}]);
+      if(from===20){
+        assert.deepEqual(JSON.parse(db.prepare('SELECT receipt FROM sales WHERE id=?').pluck().get(oldReceipt.id)),oldReceipt);
+        assert.deepEqual(db.prepare('SELECT sample_id,sale_id,status FROM print_jobs WHERE id=?').get(oldJob),
+          {sample_id:sample.body.id,sale_id:null,status:'accepted'});
+        console.log('PASS original paid receipt and technical print job survived upgrade and restore');
+      }
       if (from===19) {
         assert.deepEqual(db.prepare('SELECT origin_id,quantity FROM transfer_allocations').all(),[{origin_id:1,quantity:3}]);
         assert.deepEqual(db.prepare('SELECT reserved,onsite FROM stock_states WHERE variant_id=?').get(variantId),{reserved:3,onsite:9});

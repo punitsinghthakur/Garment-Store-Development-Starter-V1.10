@@ -31,19 +31,20 @@ export const createPrintJobSchema = z.object({
 export const retryPrintSchema = z.object({ confirmDuplicate: z.boolean().default(false) });
 export interface PrintJob {
   id: string;
-  sampleId: string;
+  sampleId: string|null;
+  saleId: string|null;
+  paper: import('./sale').SalePrint['paper']|null;
   printer: string;
   status: PrintState;
   attempts: number;
   error: string | null;
   createdAt: string;
 }
-export interface PrintDispatch {
+export type PrintDispatch = {
   jobId: string;
   attempt: number;
   printer: string;
-  sample: SampleRecord;
-}
+} & ({sample:SampleRecord}|{receipt:import('./sale').SaleReceipt;paper:import('./sale').SalePrint['paper'];copy:boolean});
 
 export const lanSchema = z.object({ enabled: z.boolean() });
 

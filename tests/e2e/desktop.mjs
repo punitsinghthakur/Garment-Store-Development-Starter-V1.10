@@ -69,10 +69,13 @@ try {
   await failed.waitFor();
   fs.rmSync(receipts);
   if (fs.existsSync(kept)) fs.renameSync(kept, receipts);
+  const failedId=(await api(page,'GET','/print-jobs')).body[0].id;
   await failed.getByRole('button').click();
-  await page.locator('[data-testid=job][data-status=accepted]').first().waitFor();
+  await page.locator('[data-testid=job]').first().and(page.locator('[data-status=accepted]')).waitFor();
   assert.equal((await api(page, 'GET', '/samples')).body.length, count);
   const job = (await api(page, 'GET', '/print-jobs')).body[0];
+  assert.equal(job.id,failedId);
+  assert.equal(job.status,'accepted');
   assert.equal(job.attempts, 2);
   const pdf = path.join(receipts, `${job.id}-2.pdf`);
   assert.equal(fs.readFileSync(pdf).subarray(0, 5).toString(), '%PDF-');

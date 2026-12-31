@@ -37,6 +37,60 @@ test('FIFO uses two batches then surplus, weighted cost survives a later count',
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
+test('history is scoped to the cashier, admin can reprint by ID without repeating the sale',async()=>{
+  const {b,bill,stock,db}=await shop();
+  const cashier=await addUser(b,'cashier'),manager=await addUser(b,'manager');
+  const sale=(await cashier.as('POST','/sales',bill())).body;
+  const url='/sales/'+sale.id;
+  expect((await manager.as('GET','/sales')).body.total).toBe(0);
+  expect((await manager.as('GET',url)).status).toBe(404);
+  expect((await cashier.as('GET','/sales?q='+encodeURIComponent(sale.invoiceNumber))).body.total).toBe(1);
+  expect((await b.desktop('GET',url)).body.receipt).toEqual(sale);
+  const dispatch:import('@garment/contracts').PrintDispatch[]=[];
+  b.prints.attach(['P'],job=>dispatch.push(job));
+  const post=(body:unknown)=>cashier.as('POST',url+'/print',body);
+  const first={requestId:crypto.randomUUID(),printer:'P',paper:'80mm',previousId:null};
+  expect((await manager.as('POST',url+'/print',first)).status).toBe(404);
+  expect((await post({...first,receipt:sale})).status).toBe(400);
+  const job=(await post(first)).body;
+  expect(job.status).toBe('printing');
+  expect((await post(first)).body.id).toBe(job.id);
+  expect(dispatch).toHaveLength(1);
+  expect(dispatch[0]).toMatchObject({receipt:sale,copy:false});
+  expect((await b.desktop('GET','/print-jobs')).body).toHaveLength(0);
+  expect((await b.desktop('POST','/print-jobs/'+job.id+'/retry',{confirmDuplicate:true})).status).toBe(404);
+  const next={...first,requestId:crypto.randomUUID(),previousId:job.id};
+  expect((await post({...next,confirmDuplicate:true})).status).toBe(409);
+  b.prints.result(job.id,1,'unknown','No response');
+  expect((await post(next)).status).toBe(409);
+  const copy={...next,confirmDuplicate:true};
+  const second=await b.desktop('POST',url+'/print',copy);
+  expect(second.status).toBe(201);
+  expect(dispatch[1]).toMatchObject({receipt:sale,copy:true});
+  b.prints.result(second.body.id,1,'accepted',null);
+  expect((await post({...copy,requestId:crypto.randomUUID()})).status).toBe(409);
+  expect(stock()).toBe(9);
+  expect(db.prepare('SELECT count(*) FROM sale_payments').pluck().get()).toBe(1);
+});
+
+test('paired billing client requests a desktop PDF from the persisted sale without another stock write',async()=>{
+  const {b,bill,sell,stock}=await shop();
+  const sale=(await sell(bill())).body;
+  const {phone}=await paired(b);
+  const url='/sales/'+sale.id;
+  expect((await pinned(phone,'GET',url)).body.receipt).toEqual(sale);
+  const jobs:import('@garment/contracts').PrintDispatch[]=[];
+  b.prints.attach(['Save as PDF file'],job=>jobs.push(job));
+  const request={printer:'Save as PDF file',paper:'A4',previousId:null,requestId:crypto.randomUUID()};
+  const job=await pinned(phone,'POST',url+'/print',request);
+  expect(job.status).toBe(201);
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0]).toMatchObject({receipt:sale,paper:'A4',copy:false});
+  b.prints.result(job.body.id,1,'accepted',null);
+  expect((await pinned(phone,'GET',url)).body.job.status).toBe('accepted');
+  expect(stock()).toBe(9);
+});
+
 test('provisional inventory cannot generate a final cost snapshot',async()=>{
   const {b,receipt,bill,sell,stock}=await shop();
   expect((await b.desktop('POST','/purchases',{...receipt,requestId:crypto.randomUUID(),

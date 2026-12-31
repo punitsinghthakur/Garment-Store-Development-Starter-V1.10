@@ -1,6 +1,24 @@
 import { z } from 'zod';
 import { MAX_PAISE } from './catalog';
 import { MAX_RECEIPT_TOTAL } from './purchase';
+import type { PrintJob } from './index';
+
+export const saleQuery=z.object({
+  q:z.string().trim().max(80).default(''),page:z.coerce.number().int().min(0).max(1000000).default(0)
+});
+export const salePrintSchema=z.object({
+  requestId:z.string().uuid(),printer:z.string().min(1).max(200),
+  paper:z.enum(['A4','80mm','58mm']),previousId:z.string().uuid().nullable(),
+  confirmDuplicate:z.boolean().default(false)
+}).strict();
+export type SalePrint=z.infer<typeof salePrintSchema>;
+export const SALE_PAGE_SIZE=20;
+export const PDF_PRINTER='Save as PDF file';
+export interface SalePage {
+  items:Pick<SaleReceipt,'id'|'invoiceNumber'|'at'|'totalPaise'>[];
+  total:number;
+}
+export interface SaleDetails {receipt:SaleReceipt;job:PrintJob|null}
 
 const amount=z.number().int().min(0).max(MAX_RECEIPT_TOTAL);
 export const saleSchema=z.object({

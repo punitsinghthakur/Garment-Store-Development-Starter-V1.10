@@ -9,6 +9,7 @@ import type {
   SampleRecord,
 } from '@garment/contracts';
 import type { Store } from './store';
+import {SALE_PAGE_SIZE,type SaleDetails,type SalePrint,type SalePage,type SaleReceipt} from '@garment/contracts';
 
 const now = () => new Date().toISOString();
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -59,7 +60,7 @@ export class SampleService {
   }
 }
 
-const JOB = `SELECT id, sample_id AS sampleId, printer, status, attempts, error, created_at AS createdAt FROM print_jobs`;
+const JOB = `SELECT id, sample_id AS sampleId, sale_id AS saleId, paper, printer, status, attempts, error, created_at AS createdAt FROM print_jobs`;
 const PRINT_TIMEOUT_MS = 60_000;
 
 export class PrintService {
@@ -76,13 +77,52 @@ export class PrintService {
 
   list(): PrintJob[] {
     return this.store.db
-      .prepare(`${JOB} ORDER BY created_at DESC, id LIMIT 50`)
+      .prepare(`${JOB} WHERE sample_id IS NOT NULL ORDER BY created_at DESC, id LIMIT 50`)
       .all() as PrintJob[];
   }
-  get(id: string): PrintJob {
+  get(id: string,includeSales=false): PrintJob {
     const job = this.store.db.prepare(`${JOB} WHERE id = ?`).get(id) as PrintJob | undefined;
-    if (!job) throw new NotFoundException('Print job not found');
+    if (!job || (job.saleId&&!includeSales)) throw new NotFoundException('Print job not found');
     return job;
+  }
+  history(shop:string,actor:string|null,q:string,page:number):SalePage {
+    const filter=' FROM sales WHERE store_id=? AND (? IS NULL OR actor=?) AND instr(upper(invoice_number),upper(?))>0';
+    const args=[shop,actor,actor,q];
+    const items=this.store.db.prepare('SELECT id,invoice_number AS invoiceNumber,at,total AS totalPaise'+filter+
+      ' ORDER BY at DESC,id DESC LIMIT ? OFFSET ?').all(...args,SALE_PAGE_SIZE,page*SALE_PAGE_SIZE) as SalePage['items'];
+    const total=this.store.db.prepare('SELECT count(*)'+filter).pluck().get(...args) as number;
+    return {items,total};
+  }
+  details(shop:string,actor:string|null,id:string):SaleDetails {
+    const raw=this.store.db.prepare('SELECT receipt FROM sales WHERE store_id=? AND id=? AND (? IS NULL OR actor=?)')
+      .pluck().get(shop,id,actor,actor) as string|undefined;
+    if(!raw)throw new NotFoundException('Invoice not found');
+    const job=this.store.db.prepare(JOB+' WHERE sale_id=? ORDER BY rowid DESC LIMIT 1').get(id) as PrintJob|undefined;
+    return {receipt:JSON.parse(raw) as SaleReceipt,job:job??null};
+  }
+  printSale(shop:string,actor:string,all:boolean,saleId:string,input:SalePrint):PrintJob {
+    const db=this.store.db;
+    const result=db.transaction(()=>{
+      const {job}=this.details(shop,all?null:actor,saleId);
+      const existing=db.prepare(JOB+' WHERE request_id=?').get(input.requestId) as PrintJob|undefined;
+      if(existing){
+        if(existing.saleId!==saleId||existing.printer!==input.printer||existing.paper!==input.paper)
+          throw new ConflictException('Print request already used');
+        return {id:existing.id,created:false};
+      }
+      if(!this.printers.includes(input.printer))throw new NotFoundException('Unknown printer');
+      if((job?.id??null)!==input.previousId||job?.status==='queued'||job?.status==='printing')
+        throw new ConflictException('Check latest print status');
+      const copy=!!db.prepare("SELECT 1 FROM print_jobs WHERE sale_id=? AND status IN ('accepted','unknown')").get(saleId);
+      if(copy&&!input.confirmDuplicate)throw new ConflictException('Confirm a duplicate print');
+      const id=randomUUID(),at=now();
+      db.prepare(`INSERT INTO print_jobs(id,request_id,sale_id,printer,status,created_at,updated_at,paper,is_copy)
+        VALUES(?,?,?,?,'queued',?,?,?,?)`).run(id,input.requestId,saleId,input.printer,at,at,input.paper,Number(copy));
+      this.store.audit(actor,copy?'sale.reprint':'sale.print',JSON.stringify({saleId,jobId:id}));
+      return {id,created:true};
+    }).immediate();
+    if(result.created)this.send(result.id);
+    return this.get(result.id,true);
   }
   create(input: { requestId: string; sampleId: string; printer: string }, actor: string): PrintJob {
     const existing = this.store.db
@@ -123,21 +163,21 @@ export class PrintService {
   private send(id: string) {
     if (!this.dispatch) return this.store.bump(); // stays queued until a host attaches
     this.set(id, 'printing', null);
-    const job = this.get(id);
+    const job = this.get(id,true);
     this.timers.set(
       id,
       setTimeout(() => this.result(id, job.attempts, 'unknown', 'No answer from printer'), this.timeoutMs),
     );
-    this.dispatch({
-      jobId: id,
-      attempt: job.attempts,
-      printer: job.printer,
-      sample: this.samples.get(job.sampleId),
-    });
+    const base={jobId:id,attempt:job.attempts,printer:job.printer};
+    if(job.saleId&&job.paper){
+      const row=this.store.db.prepare('SELECT s.receipt,j.is_copy FROM print_jobs j JOIN sales s ON s.id=j.sale_id WHERE j.id=?')
+        .get(id) as {receipt:string;is_copy:number};
+      this.dispatch({...base,receipt:JSON.parse(row.receipt),paper:job.paper,copy:!!row.is_copy});
+    }else this.dispatch({...base,sample:this.samples.get(job.sampleId!)});
   }
   /** `attempt` stops a late answer for an old attempt from overwriting the current one. */
   result(id: string, attempt: number, status: 'accepted' | 'failed' | 'unknown', error: string | null) {
-    const job = this.get(id);
+    const job = this.get(id,true);
     if (job.attempts !== attempt || job.status !== 'printing') return;
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);

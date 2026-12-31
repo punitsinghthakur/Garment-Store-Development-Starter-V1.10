@@ -489,4 +489,21 @@ CREATE INDEX reorder_variant ON order_items(variant_id,order_id);`,
   { version:18, name:'category-rules-and-physical-counts', sql:countMigration },
   { version:19, name:'onsite-stock-buckets', sql:bucketMigration },
   { version:20, name:'walk-in-sales', sql:saleMigration },
+  { version:21,name:'invoice-print-jobs',sql:`
+CREATE TABLE invoice_jobs (
+  id TEXT PRIMARY KEY,request_id TEXT NOT NULL UNIQUE,
+  sample_id TEXT REFERENCES sample_records(id),printer TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('queued','printing','accepted','failed','unknown')),
+  attempts INTEGER NOT NULL DEFAULT 1,error TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+  sale_id TEXT REFERENCES sales(id),paper TEXT CHECK(paper IN ('A4','80mm','58mm')),is_copy INTEGER NOT NULL DEFAULT 0,
+  CHECK((sample_id IS NOT NULL AND sale_id IS NULL AND paper IS NULL)
+    OR (sample_id IS NULL AND sale_id IS NOT NULL AND paper IS NOT NULL))
+) STRICT;
+INSERT INTO invoice_jobs SELECT *,NULL,NULL,0 FROM print_jobs;
+DROP TABLE print_jobs;
+ALTER TABLE invoice_jobs RENAME TO print_jobs;
+CREATE INDEX print_jobs_status ON print_jobs(status,created_at);
+CREATE INDEX print_jobs_sale ON print_jobs(sale_id);
+CREATE INDEX sales_history ON sales(store_id,at DESC,id DESC);
+CREATE INDEX sales_actor_history ON sales(store_id,actor,at DESC,id DESC);` },
 ];

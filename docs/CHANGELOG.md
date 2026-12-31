@@ -1,6 +1,11 @@
 # Documentation and application changelog
 
+## 2026-12-31 — v0.5.0-alpha.2 (branch build, unreleased)
+- F14 migration 21 adds bill history with invoice number search, and PDF or system printing of a saved bill in A4, 80mm and 58mm. Reprints need confirmation and are marked as a copy. Printing never repeats the sale. Cashiers see their own bills, administrators see all.
+- Desktop, POS and upgrade E2E cover a failed print and retry, all three paper sizes, and preservation of earlier receipts and print jobs.
+
 ## 2026-12-31 — v0.5.0-alpha.1 (branch build, unreleased)
+- GitHub CI 52961920618 and Windows installer 52961920549 passed at e20b239.
 - F13/F14 Billing adds barcode and SKU entry, product search, separate rates per SKU, discounts, split payment, confirmation and a saved receipt view. The cashier can retry an uncertain confirmation with the original request ID while the dialog is open. No automatic offline submission.
 - Server CI 52959202420 passed at 044877e. Added a separate POS Electron test and screenshots to the CI matrix.
 - F13/F21 migration 20 adds a server transaction for fully paid non-GST walk-in sales. It records the invoice, line prices, distributed discounts, payment split, stock allocations, journal, audit and local outbox together. No installer or shop database change in this checkpoint.

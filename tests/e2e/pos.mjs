@@ -98,11 +98,44 @@ try {
   await button('English').click();
   await page.getByText(/Bill total.*3,000/).waitFor();
   await shot('receipt-phone');
+  const sales=async()=>(await api(page,'GET','/sales')).body;
+  const invoice=(await sales()).items[0];
+  const detail=async()=>(await api(page,'GET','/sales/'+invoice.id)).body;
+  const folder=path.join(dataRoot,'receipts');
+  if(fs.existsSync(folder))fs.renameSync(folder,folder+'-empty');
+  fs.writeFileSync(folder,'block PDF directory');
+  await button('Save PDF').click();
+  await page.getByText(/A4.*failed/).waitFor();
+  fs.unlinkSync(folder);
+  await button('New bill').click();
+  await button('Bill history').click();
+  await field('Find invoice number').fill('missing');
+  await page.getByText('No matching items',{exact:true}).waitFor();
+  await field('Find invoice number').fill(invoice.invoiceNumber);
+  await page.getByRole('button').filter({hasText:invoice.invoiceNumber}).click();
+  await page.getByText(/A4.*failed/).waitFor();
+  for(const paper of ['A4','80mm','58mm']){
+    if(paper!=='A4'){
+      await page.getByRole('combobox',{name:/Paper size/}).click();
+      await page.getByRole('option',{name:paper,exact:true}).click();
+    }
+    await button('Save PDF').click();
+    await button('Confirm copy').click();
+    await page.getByText(new RegExp(paper+'.*Saved on the shop PC')).waitFor();
+    const {job}=await detail();
+    assert.equal(job.paper,paper);
+    const data=fs.readFileSync(path.join(folder,job.id+'-1.pdf'));
+    assert.equal(data.subarray(0,5).toString(),'%PDF-');
+    fs.writeFileSync(path.join(dir,'invoice-'+paper+'.pdf'),data);
+  }
+  await shot('printed-history-phone');
+  await button('Close').click();
+  assert.equal((await sales()).total,1);
   const inventory=(await api(page,'GET','/inventory')).body.items;
   assert.equal(inventory.find(v=>v.variantId===a.id).available,1);
   assert.equal(inventory.find(v=>v.variantId===b.id).available,3);
-  await button('New bill').click();
   await page.getByText(/Scan a barcode or select/).waitFor();
+  console.log('PASS invoice search, failed print, A4 retry, 80mm and 58mm copies, one sale and unchanged balances');
   console.log('PASS barcode, stock limit, separate rates, discounts, navigation, six widths in both languages, split payment, lost response retry, receipt and stock');
 } catch(e) { await onFailure(page,dataRoot,e); }
 finally { if(app) await quit(app).catch(()=>{}); fs.rmSync(dataRoot,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }
