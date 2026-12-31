@@ -1,9 +1,14 @@
 # Project status
 
-Date: 2026-12-30
-Current milestone: **M04 in progress (v0.4.0-alpha.4, local branch `m04-stock-alerts`)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
+Date: 2026-12-31
+Current milestone: **M04 in progress (v0.4.0-alpha.5, local branch `m04-stock-alerts`)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## Onsite stock and inactivity (v0.4.0-alpha.5, 2026-12-31)
+- [x] Migration 19 adds paired movements and FIFO allocation for available, reserved, quarantined and damaged stock. Ownership stays with the store. Transfers snapshot the pooled cost without changing total inventory value. Counts adjust available pieces at weighted cost across all onsite pieces. Inspection is required before releasing damaged or quarantined pieces into available or reserved stock.
+- [x] Node 24 purchase integration suite passed 22/22 including replay, stale stock, permission checks, inspection, rollback, count lots, cost, restart and inactivity filtering. Typecheck passed.
+- [ ] UI validation and grouped installer pending.
 
 ## Category rules and physical counts (v0.4.0-alpha.4, 2026-12-30)
 - [x] F09/F10 migration 18. Variant limits take precedence over the product minimum, then category defaults. Alert, inventory and reorder queries share the same rules. Stock managers can compare sellable stock against movement and batch totals. Count history includes unchanged counts. Stale counts, inconsistent balances and variances on uninvoiced receipts are rejected.
@@ -14,7 +19,8 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] Final source on Node 24: 87/87 tests in 10 files, lint and typecheck. UI look and widths (Hindi and English, 360–1920 px), dealers, catalog (8 including 5,000 variants) and access (9) passed. Purchases E2E passed on the packaged program, including counts 5 → 3 → 11 and a matching count.
 - [x] Unpacked v0.4.0-alpha.3 → alpha.4 passed 14 desktop checks and pre-migration backup. An existing receipt kept its movement ID, batch and quantity through migration 18 and a restore, with integrity and foreign keys clean.
 - [x] One local unsigned installer for the group: `artifacts/v0.4.0-alpha.4/GarmentStorePOC-Setup-0.4.0-alpha.4-x64.exe`, SHA-256 `ee8650730402896c8ebbcff6e3ebe750ab8ce41c0857e9511e6e10b34d1a202f`.
-- [ ] Not Run for alpha.4 — installer execution on the owner PC (alpha.2 is installed and was open), GitHub CI and installer (not pushed), physical Android/LAN, barcode hardware, camera, paper printer, clean/4 GB PC and accountant review.
+- [x] Reviewed Claude co-authored b82b829. GitHub CI 52781290709 passed 87 tests, typecheck, UI (9), category limits and counts. Reviewed the phone shortage screenshot. Windows installer 52781290513 passed. Artifact 18252968964 matched the manifest and log SHA-256 `3c70b7a0ca20c505e134f569acc701e384a92310fc98e22499a2e88fb17327e7`. Local EXE checksum also matched its own manifest.
+- [ ] Not Run for alpha.4 — installation on owner PC, physical Android/LAN, barcode hardware, camera, paper printer, clean/4 GB PC and accountant review.
 - [ ] Owner PC review of M04. Open M04 scope: stock buckets other than sellable, and dead stock.
 
 ## Stock controls and reorder drafts (v0.4.0-alpha.3, 2026-12-30)

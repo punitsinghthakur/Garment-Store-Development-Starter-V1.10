@@ -589,3 +589,71 @@ test('count adjustment protects costs, rejects unreconciled records and rolls ba
   expect((await read()).pending).toBe(true);
   expect((await post({...change,expected:15,revision:(await read()).revision})).status).toBe(409);
 });
+
+test('onsite transfers conserve quantity, reconcile counts, enforce inspection and preserve batch allocations',async()=>{
+  const b=await start(),{first,receipt}=await seed(b);
+  const db=b.store.db;
+  await b.desktop('POST','/purchases',receipt);
+  const path='/inventory/'+first.id;
+  const current=async()=>(await b.desktop('GET','/inventory?q=TRIAL-L')).body.items[0];
+  const snapshot=async()=>(await b.desktop('GET',path+'/count')).body;
+  const draft=async(from:string,to:string,quantity:number)=>({requestId:crypto.randomUUID(),from,to,quantity,
+    reason:'Shelf inspection',revision:(await current()).movementRevision});
+  const move=(body:unknown)=>b.desktop('POST',path+'/transfer',body);
+  const reserve=await draft('available','reserved',4);
+  const cashier=await addUser(b,'cashier');
+  expect((await cashier.as('POST',path+'/transfer',reserve)).status).toBe(403);
+  expect((await move({...reserve,reason:' '})).status).toBe(400);
+  expect((await move({...reserve,quantity:11})).status).toBe(409);
+  const stale=await draft('available','damaged',1);
+  const saved=await move(reserve);
+  expect(saved.status).toBe(201);
+  expect((await move(reserve)).body).toEqual(saved.body);
+  expect((await move({...reserve,quantity:3})).status).toBe(409);
+  expect((await move(stale)).status).toBe(409);
+  expect(await current()).toMatchObject({available:6,reserved:4,onsite:10});
+  expect((await move(await draft('reserved','quarantine',3))).status).toBe(201);
+  expect((await move(await draft('quarantine','damaged',2))).status).toBe(201);
+  expect(await current()).toMatchObject({available:6,reserved:1,quarantine:1,damaged:2,onsite:10});
+  const release=await draft('damaged','available',2);
+  expect((await move(release)).status).toBe(400);
+  expect((await move({...release,to:'reserved'})).status).toBe(400);
+  expect((await move({...release,inspected:true})).status).toBe(201);
+  expect(await snapshot()).toMatchObject({available:8,batches:8,movements:8,onsite:10});
+  expect((await b.desktop('POST',path+'/count',{requestId:crypto.randomUUID(),expected:8,counted:6,
+    revision:(await snapshot()).revision,reason:'Two missing'})).status).toBe(201);
+  expect(db.prepare('SELECT value_delta FROM physical_counts').pluck().get()).toBe(-100000);
+  expect(await current()).toMatchObject({available:6,onsite:8});
+  expect(db.prepare("SELECT sum(quantity) FROM stock_movements WHERE source_type='transfer'").pluck().get()).toBe(0);
+  expect(()=>db.exec('DELETE FROM stock_transfers')).toThrow(/immutable/);
+});
+
+test('new count lots, all pieces held, rollback, restart and movement age filter',async()=>{
+  const dir=tempDir(),b=await start(dir),{first}=await seed(b);
+  const path='/inventory/'+first.id;
+  const db=b.store.db;
+  const count=async(expected:number,counted:number)=>b.desktop('POST',path+'/count',{requestId:crypto.randomUUID(),
+    revision:(await b.desktop('GET',path+'/count')).body.revision,expected,counted,reason:'Shelf check',
+    unitCostPaise:counted===5?10000:undefined});
+  expect((await count(0,5)).status).toBe(201);
+  const transfer={requestId:crypto.randomUUID(),from:'available',to:'reserved',quantity:5,revision:1,reason:'Customer hold'};
+  db.exec("CREATE TRIGGER reject_leg BEFORE INSERT ON stock_movements WHEN NEW.bucket='reserved' BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  expect((await b.desktop('POST',path+'/transfer',transfer)).status).toBe(500);
+  db.exec('DROP TRIGGER reject_leg');
+  expect(db.prepare('SELECT available FROM count_lots').pluck().get()).toBe(5);
+  expect((await b.desktop('POST',path+'/transfer',transfer)).status).toBe(201);
+  expect((await count(0,2)).status).toBe(201);
+  expect(db.prepare('SELECT sum(value_delta) FROM physical_counts').pluck().get()).toBe(70000);
+  await b.close();
+  const next=await start(dir);
+  expect((await next.desktop('GET','/inventory?q=TRIAL-L')).body.items[0]).toMatchObject({available:2,onsite:7,reserved:5});
+  expect((await next.desktop('GET','/inventory?idleDays=90')).body.total).toBe(0);
+  expect((await next.desktop('GET','/inventory?idleDays=0')).status).toBe(400);
+  const future=Date.now()+91*86400000;
+  const {vi}=await import('vitest');
+  const {PurchaseService}=await import('../../apps/backend/src/purchases');
+  const user=next.store.db.prepare('SELECT id FROM users LIMIT 1').pluck().get() as string;
+  const clock=vi.spyOn(Date,'now').mockReturnValue(future);
+  try { expect(new PurchaseService(next.store).stock({q:'',page:0,idleDays:90},user).total).toBe(1); }
+  finally {clock.mockRestore();}
+});

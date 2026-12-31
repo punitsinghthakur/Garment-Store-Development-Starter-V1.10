@@ -3,12 +3,12 @@ import { createHash,randomUUID } from 'node:crypto';
 import type { PhysicalCount,CountSummary } from '@garment/contracts';
 import type { Store } from './store';
 
-type Lot={batch:string|null;lot:string|null;qty:number};
-function lots(store:Store,shop:string,id:string) {
-  return store.db.prepare(`SELECT m.batch_id AS batch,l.count_id AS lot,coalesce(b.available_quantity,l.available) AS qty
+type Lot={origin:number;batch:string|null;lot:string|null;qty:number};
+export function lots(store:Store,shop:string,id:string) {
+  return store.db.prepare(`SELECT m.id AS origin,m.batch_id AS batch,l.count_id AS lot,coalesce(b.available_quantity,l.available) AS qty
     FROM stock_movements m LEFT JOIN purchase_batches b ON b.id=m.batch_id
     LEFT JOIN count_lots l ON m.source_type='count' AND l.count_id=m.source_id
-    WHERE m.store_id=? AND m.variant_id=? AND m.quantity>0 AND m.bucket='available' ORDER BY m.id`)
+    WHERE m.store_id=? AND m.variant_id=? AND m.quantity>0 AND m.source_type IN ('purchase','count') AND m.bucket='available' ORDER BY m.id`)
     .all(shop,id) as Lot[];
 }
 
@@ -29,23 +29,23 @@ export function readCount(store:Store,shop:string,id:string):CountSummary {
       WHERE c.store_id=? AND c.variant_id=?)`).pluck().get(shop,id,shop,id) as number;
   const history=db.prepare(`SELECT id,at,expected,counted,reason FROM physical_counts
     WHERE store_id=? AND variant_id=? ORDER BY rowid DESC LIMIT 10`).all(shop,id) as (CountSummary['history'][number]&{id:string})[];
-  return {available:row.available,movements:movements.total,batches,pending,history,
+  const onsite=db.prepare('SELECT coalesce(sum(quantity),0) FROM stock_movements WHERE store_id=? AND variant_id=?').pluck().get(shop,id) as number;
+  return {onsite,available:row.available,movements:movements.total,batches,pending,history,
     revision:[movements.last,history[0]?.id??'',Number(pending)].join('-')};
 }
 
 // Remaining landed value includes final supplier prices, tax, freight and prior count entries.
 // Bonus units are included in available quantity. Round the entire variance once, half up.
-function valuation(store:Store,shop:string,id:string,input:PhysicalCount) {
-  const delta=input.counted-input.expected;
+export function valuation(store:Store,shop:string,id:string,onsite:number,delta:number,unitCostPaise?:number) {
   if(!delta) return 0;
   const value=store.db.prepare(`SELECT (SELECT coalesce(sum(i.total_paise-i.discount+i.freight+i.cgst+i.sgst+i.igst),0)
     FROM valued_purchase_items i JOIN purchases p ON p.id=i.purchase_id WHERE p.store_id=? AND i.variant_id=?)
     +(SELECT coalesce(sum(value_delta),0) FROM physical_counts WHERE store_id=? AND variant_id=?)`)
     .pluck().get(shop,id,shop,id) as number;
-  if(!Number.isSafeInteger(value)||value<0||(!input.expected&&value)) throw new ConflictException('Check inventory valuation');
-  if(!input.expected&&!input.unitCostPaise) throw new BadRequestException('Opening cost required');
-  const qty=BigInt(input.expected);
-  const amount=qty ? (BigInt(value)*BigInt(Math.abs(delta))+qty/2n)/qty : BigInt(input.unitCostPaise!)*BigInt(delta);
+  if(!Number.isSafeInteger(value)||value<0||(!onsite&&value)) throw new ConflictException('Check inventory valuation');
+  if(!onsite&&!unitCostPaise) throw new BadRequestException('Opening cost required');
+  const qty=BigInt(onsite);
+  const amount=qty ? (BigInt(value)*BigInt(Math.abs(delta))+qty/2n)/qty : BigInt(unitCostPaise!)*BigInt(delta);
   if(!Number.isSafeInteger(Number(amount))||!Number.isSafeInteger(value+Number(amount)*Math.sign(delta)))
     throw new BadRequestException('Value out of range');
   return Math.sign(delta)*Number(amount);
@@ -68,9 +68,9 @@ export function recordCount(store:Store,shop:string,id:string,input:PhysicalCoun
       throw new ConflictException('Stock records do not reconcile');
     const delta=input.counted-input.expected;
     if(delta&&snapshot.pending) throw new ConflictException('Complete the supplier invoice first');
-    if(input.unitCostPaise!==undefined && (input.expected!==0||!delta)) throw new BadRequestException('Unexpected cost');
-    if(!input.expected&&delta&&!canPrice) throw new ForbiddenException('Cost permission required');
-    const value=valuation(store,shop,id,input);
+    if(input.unitCostPaise!==undefined && (snapshot.onsite!==0||!delta)) throw new BadRequestException('Unexpected cost');
+    if(!snapshot.onsite&&delta&&!canPrice) throw new ForbiddenException('Cost permission required');
+    const value=valuation(store,shop,id,snapshot.onsite,delta,input.unitCostPaise);
     const count=randomUUID(),at=new Date().toISOString();
     db.prepare(`INSERT INTO physical_counts SELECT ?,?,?,?, ?,sku,?,?,?,?,?,? FROM variants WHERE id=?`)
       .run(count,shop,id,input.requestId,hash,input.expected,input.counted,value,input.reason,actor,at,id);

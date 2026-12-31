@@ -183,7 +183,7 @@ export class CatalogService {
   }
   movements(id: string): StockMovement[] {
     this.variant(id);
-    return this.sql('SELECT id, at, source_type AS kind, quantity FROM stock_movements WHERE variant_id = ? ORDER BY id DESC LIMIT 200').all(id) as StockMovement[];
+    return this.sql('SELECT id, at, source_type AS kind, bucket, quantity FROM stock_movements WHERE variant_id = ? ORDER BY id DESC LIMIT 200').all(id) as StockMovement[];
   }
   /** The caller has checked the administrator and the PIN. */
   dealersOf(id: string, actor: string): VariantDealer[] {

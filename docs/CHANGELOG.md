@@ -1,6 +1,10 @@
 # Documentation and application changelog
 
+## 2026-12-31 — v0.4.0-alpha.5 (branch build, unreleased)
+- F09 migration 19 separates available, reserved, quarantined and damaged pieces held in store. Transfers preserve onsite quantity, record a cost snapshot and use the original batch or count lot. Releasing quarantined or damaged goods for sale or reservation requires inspection.
+
 ## 2026-12-30 — v0.4.0-alpha.4 (branch build, unreleased)
+- CI 52781290709 and Windows installer 52781290513 passed on b82b829.
 - F09/F10 migration 18 adds category stock defaults and sellable stock counts. Variant and product settings keep priority.
 - Each confirmed variance records a reason, a movement and the value change using weighted average cost. Shortages consume the oldest batches first. Surplus creates a separate count lot. A first positive balance requires a unit cost and cost permission. A count at the existing balance leaves inventory unchanged.
 - Inventory has Physical count and Category limits for stock managers. A count is reviewed before it is posted, and the last 10 are listed.

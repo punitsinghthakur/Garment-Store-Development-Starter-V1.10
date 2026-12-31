@@ -112,18 +112,21 @@ export class PurchaseService {
       WHERE o.store_id=? AND i.variant_id=? AND o.state IN ('sent','confirmed')`).pluck().get(storeId,id) as number;
     return {target:rule.target,available:rule.available,incoming,suggested:Math.max(0,rule.target-rule.available-incoming)};
   }
-  stock(q: Query & {attention?:'1'}, userId: string): StockPage {
+  stock(q: Query & {attention?:'1';idleDays?:number}, userId: string): StockPage {
     const storeId = this.storeId(userId);
-    const where = ` WHERE ((v.active=1 AND p.active=1) OR coalesce(b.available_quantity,0)>0)
+    const where = ` WHERE ((v.active=1 AND p.active=1) OR st.onsite>0)
       AND (?='' OR instr(lower(p.name),lower(?))>0 OR instr(lower(v.sku),lower(?))>0
       OR instr(lower(coalesce(sz.name,'')),lower(?))>0 OR instr(lower(coalesce(cl.name,'')),lower(?))>0
       OR EXISTS (SELECT 1 FROM barcodes bc WHERE bc.variant_id=v.id AND instr(bc.code,?)>0))`;
-    const limits = ' JOIN stock_limits r ON r.store_id=? AND r.variant_id=v.id';
-    const filter = q.attention ? ' AND (coalesce(b.available_quantity,0)=0 OR b.available_quantity<r.minimum)' : '';
-    const fields = `r.ruleVersion,r.minimum,r.critical,r.target,r.categoryId,r.categoryName,r.categoryVersion,
+    const limits = ' JOIN stock_limits r ON r.store_id=? AND r.variant_id=v.id LEFT JOIN stock_states st ON st.store_id=r.store_id AND st.variant_id=v.id';
+    const filter = (q.idleDays?' AND b.available_quantity>0 AND st.lastMovement<=?':'')+(q.attention ? ' AND (coalesce(b.available_quantity,0)=0 OR b.available_quantity<r.minimum)' : '');
+    const fields = `coalesce(st.reserved,0) AS reserved,coalesce(st.quarantine,0) AS quarantine,
+      coalesce(st.damaged,0) AS damaged,coalesce(st.onsite,0) AS onsite,coalesce(st.last_id,0) AS movementRevision,st.lastMovement,
+      r.ruleVersion,r.minimum,r.critical,r.target,r.categoryId,r.categoryName,r.categoryVersion,
       r.categoryMinimum,r.categoryCritical,r.categoryTarget,r.ruleSource,`;
     const base = `SELECT ${fields}${variantFields}` + limits + where + filter;
     const params = [storeId,storeId, ...Array(6).fill(q.q)];
+    if(q.idleDays) params.push(new Date(Date.now()-q.idleDays*86400000).toISOString());
     const total = this.db.prepare('SELECT count(*) FROM (' + base + ')').pluck().get(...params) as number;
     const rows = this.db.prepare(base + ' ORDER BY p.name COLLATE NOCASE,p.id,cl.name,sz.sort,sz.name,v.sku LIMIT ? OFFSET ?')
       .all(...params, STOCK_PAGE_SIZE, q.page * STOCK_PAGE_SIZE) as (VariantRow & Omit<StockItem,'level'|'receivable'>)[];

@@ -1,3 +1,4 @@
+import { bucketMigration } from './bucket-migration';
 import { countMigration } from './count-migration';
 import { stockAlertMigration } from './stock-alert-migration';
 export interface Migration {
@@ -485,4 +486,5 @@ ALTER TABLE stock_alerts ADD COLUMN snooze_version INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX reorder_variant ON order_items(variant_id,order_id);`,
   },
   { version:18, name:'category-rules-and-physical-counts', sql:countMigration },
+  { version:19, name:'onsite-stock-buckets', sql:bucketMigration },
 ];

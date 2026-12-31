@@ -1,3 +1,4 @@
+import { moveStock } from './stock-transfers';
 import { readCount,recordCount } from './physical-counts';
 import { changeReminder, runStockReminders, readStockAlerts } from './stock-alerts';
 import 'reflect-metadata';
@@ -40,7 +41,7 @@ import {
   isAdministrator,
   supplierQuerySchema,
   payInvoiceSchema, linkInvoiceSchema, confirmPurchaseSchema, orderSchema, orderActionSchema,
-  physicalCountSchema, bulkRulesSchema, reminderTimeSchema, snoozeSchema, alertQuerySchema, stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
+  transferSchema, physicalCountSchema, bulkRulesSchema, reminderTimeSchema, snoozeSchema, alertQuerySchema, stockQuerySchema, inventoryQuerySchema, stockRuleSchema,
   createSupplierSchema,
   updateSupplierSchema,
   addBarcodeSchema,
@@ -220,6 +221,10 @@ class ApiController {
   @Allow('device') @Needs('stock.manage') @Put('inventory/category/:id')
   categoryRule(@Param('id') id:string,@Body(new Zod(stockRuleSchema)) input:z.infer<typeof stockRuleSchema>,@Req() req:Req) {
     return this.purchases.setCategory(id,input,req.user.id,req.actor);
+  }
+  @Allow('device') @Needs('stock.manage') @Post('inventory/:id/transfer')
+  transfer(@Param('id') id:string,@Body(new Zod(transferSchema)) input:z.infer<typeof transferSchema>,@Req() req:Req) {
+    return moveStock(this.store,this.purchases.storeId(req.user.id),id,input,req.actor);
   }
   @Allow('device') @Needs('stock.manage') @Get('inventory/:id/count')
   countSnapshot(@Param('id') id:string,@Req() req:Req) {

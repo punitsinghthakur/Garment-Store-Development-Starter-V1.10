@@ -183,6 +183,7 @@ export interface VariantPage {
   products: number;
 }
 export interface StockMovement {
+  bucket: import('./purchase').StockBucket;
   id: number;
   at: string;
   kind: string;

@@ -7,7 +7,15 @@ export const stockQuerySchema = z.object({
   q: z.string().trim().max(120).default(''),
   page: z.coerce.number().int().min(0).max(100_000).default(0),
 });
-export const inventoryQuerySchema = stockQuerySchema.extend({ attention: z.literal('1').optional() });
+export const stockBuckets=['available','reserved','quarantine','damaged'] as const;
+export type StockBucket=typeof stockBuckets[number];
+export const transferSchema=z.object({
+  requestId:z.string().uuid(), revision:z.number().int().nonnegative(),
+  from:z.enum(stockBuckets),to:z.enum(stockBuckets),quantity:z.number().int().positive().max(1_000_000_000),
+  reason:z.string().trim().min(1).max(240), inspected:z.boolean().default(false),
+}).strict().refine(v=>v.from!==v.to && (v.from==='available'||v.from==='reserved'||(v.to!=='available'&&v.to!=='reserved')||v.inspected));
+export type TransferInput=z.infer<typeof transferSchema>;
+export const inventoryQuerySchema = stockQuerySchema.extend({ idleDays:z.coerce.number().int().min(1).max(3650).optional(), attention: z.literal('1').optional() });
 const limit = z.number().int().min(0).max(100_000);
 export const stockRuleSchema = z.object({
   version: z.number().int().nonnegative(),
@@ -32,10 +40,12 @@ export const physicalCountSchema=z.object({
 }).strict().refine(v=>v.expected===v.counted||!!v.reason);
 export type PhysicalCount=z.infer<typeof physicalCountSchema>;
 export interface CountSummary {
+  onsite:number;
   available:number; movements:number; batches:number; revision:string; pending:boolean;
   history:{at:string;expected:number;counted:number;reason:string}[];
 }
 export interface StockItem {
+  reserved:number;quarantine:number;damaged:number;onsite:number;movementRevision:number;lastMovement:string|null;
   categoryId:string|null;categoryName:string|null;categoryVersion:number;
   categoryMinimum:number|null;categoryCritical:number|null;categoryTarget:number|null;
   ruleSource:'variant'|'product'|'category'|'unset';
