@@ -57,6 +57,7 @@ import {
   importSchema,
   photoSchema,
   productQuerySchema,
+  galleryQuerySchema,
   renameTermSchema,
   updatePriceSchema,
   updateProductSchema,
@@ -394,6 +395,20 @@ class ApiController {
     this.dealerAdmin(req);
     await this.accounts.checkPin(req.user, b.pin);
     return this.catalog.dealersOf(id, req.actor);
+  }
+  @Allow('device') @Needs('purchases.manage') @HttpCode(200) @Post('products/:id/dealers')
+  async productDealers(@Param('id') id: string, @Body(new Zod(dealerPinSchema)) b: z.infer<typeof dealerPinSchema>, @Req() req: Req) {
+    this.dealerAdmin(req);
+    await this.accounts.checkPin(req.user, b.pin);
+    return this.catalog.sourcesOf(id, this.viewer(req));
+  }
+  @Allow('device') @Needs('stock.view', 'stock.manage') @Get('products/:id/stock')
+  productStock(@Param('id') id: string) {
+    return this.catalog.stockOf(id);
+  }
+  @Allow('device') @Needs(...READ_CATALOG) @Get('gallery')
+  gallery(@Query(new Zod(galleryQuerySchema)) q: z.infer<typeof galleryQuerySchema>) {
+    return this.catalog.gallery(q);
   }
   @Allow('device') @Needs(...READ_CATALOG) @Get('products/:id')
   product(@Param('id') id: string, @Req() req: Req) {

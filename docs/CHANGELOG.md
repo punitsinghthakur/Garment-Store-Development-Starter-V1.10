@@ -1,6 +1,13 @@
 # Documentation and application changelog
 
+## 2026-12-31 — v0.5.0-alpha.4 (branch build, unreleased)
+- F15 migration 23 adds customers, credit limits, credit sales with a due date, collections and a statement. Credit is off for a customer until someone who manages accounts sets a limit.
+- F35 adds a photo gallery that keeps sold-out and archived products. Dealer, invoice and rate stay behind the PIN.
+- Bill history finds bills by customer. The phone menu slides sideways.
+- Added customer and gallery Electron tests to CI. Roadmap V1.13.
+
 ## 2026-12-31 — v0.5.0-alpha.3 (branch build, unreleased)
+- GitHub CI 52972425280 and Windows installer 52972425240 passed at 2a157d1.
 - F13 migration 22 adds held bills: hold with an optional name, resume, hold again or discard. No stock is reserved. A held bill can become one sale only.
 - The open bill returns after the app closes. An unanswered confirmation returns for a manual retry with its original request ID.
 - Billing has Clear bill. Removing the last item also clears the discount and payment amounts.

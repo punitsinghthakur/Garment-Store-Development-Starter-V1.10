@@ -49,7 +49,7 @@ function ProductGrid({ items, onOpen, phone }: { items: ProductSummary[]; onOpen
 }
 
 /** Main categories, and under the chosen one its own types. On a phone the row slides sideways. */
-function CategoryBar({ categories, value, onChange }: { categories: Term[]; value: string; onChange(id: string): void }) {
+export function CategoryBar({ categories, value, onChange }: { categories: Term[]; value: string; onChange(id: string): void }) {
   const t = useT();
   const main = categories.find((c) => c.id === value)?.parentId ?? value;
   const types = categories.filter((c) => main && c.parentId === main);

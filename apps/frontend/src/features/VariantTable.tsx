@@ -25,16 +25,16 @@ function StockCell({ v }: { v: VariantListItem }) {
 }
 
 const SHOWN_MS = 60_000;
-/** Who supplied this size. Asks for the PIN every time and forgets the answer when closed, hidden or after a minute. */
-function DealerReveal({ variantId }: { variantId: string }) {
+/** Dealer facts behind the PIN. Asks for it every time and forgets the answer when closed, hidden or after a minute. */
+export function PinReveal<T>({ url, children }: { url: string; children(found: T[]): React.ReactNode }) {
   const t = useT();
   const showError = useError();
   const [asking, setAsking] = useState(false);
   const [pin, setPin] = useState('');
-  const [dealers, setDealers] = useState<VariantDealer[] | null>(null);
+  const [dealers, setDealers] = useState<T[] | null>(null);
   const reveal = useMutation({
     gcTime: 0,
-    mutationFn: (typed: string) => platform.request('POST', `/variants/${variantId}/dealers`, { pin: typed }) as Promise<VariantDealer[]>,
+    mutationFn: (typed: string) => platform.request('POST', url, { pin: typed }) as Promise<T[]>,
     onSuccess: (d) => { setDealers(d); setAsking(false); },
     onSettled: () => setPin(''),
   });
@@ -49,7 +49,7 @@ function DealerReveal({ variantId }: { variantId: string }) {
     return (
       <Stack spacing={0.5} data-testid="dealers">
         {dealers.length === 0 && <Typography variant="body2">{t('dealerNone')}</Typography>}
-        {dealers.map((d) => <Typography key={d.receipt} variant="body2"><strong>{d.name}</strong>{d.phone && ` · ${d.phone}`} · {d.invoiceNumber} · {d.invoiceDate} · {d.quantity} {t('pieces')}</Typography>)}
+        {children(dealers)}
         <Button size="small" sx={{ alignSelf: 'flex-start' }} startIcon={<Icon name="lock" />} onClick={() => setDealers(null)}>{t('hide')}</Button>
       </Stack>
     );
@@ -63,6 +63,12 @@ function DealerReveal({ variantId }: { variantId: string }) {
       {reveal.error && <Typography variant="body2" color="error">{showError(reveal.error)}</Typography>}
     </Stack>
   );
+}
+
+function DealerReveal({ variantId }: { variantId: string }) {
+  const t = useT();
+  return <PinReveal<VariantDealer> url={`/variants/${variantId}/dealers`}>{(dealers) => dealers.map((d) =>
+    <Typography key={d.receipt} variant="body2"><strong>{d.name}</strong>{d.phone && ` · ${d.phone}`} · {d.invoiceNumber} · {d.invoiceDate} · {d.quantity} {t('pieces')}</Typography>)}</PinReveal>;
 }
 
 function Details({ v }: { v: VariantListItem }) {

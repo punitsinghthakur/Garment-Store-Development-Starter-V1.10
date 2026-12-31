@@ -1,10 +1,10 @@
 # Garment Store Management System
-## Master Development Specification V1.12 — Local-First Desktop & Mobile, Professional UI Edition
+## Master Development Specification V1.13 — Local-First Desktop & Mobile, Professional UI Edition
 
 **Baseline:** 29 December 2026 | **Status:** Includes the approved UI upgrade and 30 December 2026 Windows repair requirement. See PROJECT_STATUS.md for actual implementation progress.
 **Purpose:** A complete, installable retail management system for small Indian garment stores, with no mandatory cloud expenditure and no technical setup required by the shopkeeper. This specification is the source of truth for Codex, Claude Code and human developers. English is used for technical precision; the application supports Hindi and English.
 
-> V1.12 is the **documentation version**, independent of application release numbers. V1.10 and V1.11 are preserved in Git history. App development began at M00; continue from the latest verified milestone as recorded in PROJECT_STATUS.md. Preserve this baseline and all future revisions.
+> V1.13 is the **documentation version**, independent of application release numbers. V1.10 to V1.12 are preserved in Git history. App development began at M00; continue from the latest verified milestone as recorded in PROJECT_STATUS.md. Preserve this baseline and all future revisions.
 
 ## 1. Final scope and decisions
 
@@ -113,6 +113,7 @@ IDs are permanent; features are Planned unless recorded otherwise in PROJECT_STA
 | F32 | AI-independent maintenance, versioned documentation/release, status/test evidence | Codex/Claude handoff reads same spec and continues correct milestone |
 | F33 | Professional lightweight, branded, responsive and accessible UI design system: centralized MUI theme, light/dark/system, navigation, reusable components, modern dashboard and catalog, consistent future screens | M02.1 UI acceptance T26–T30; actual screenshots, accurate data and permission-preserving regression |
 | F34 | Offline Windows repair by rerunning the same Setup.exe under the original account | No manual uninstall. Restore missing or damaged program files and keep shop data, accounts, backups and shortcut. Database corruption requires separate recovery. |
+| F35 | Photo gallery of products, including sold-out and archived ones. A photo opens the product facts, stock per size, and the dealers it was bought from | An item sold out long ago is found by its photo. Dealer, invoice and purchase rate need owner/admin and the PIN each time |
 
 ## 5. Domain rules and transaction invariants
 
@@ -340,6 +341,7 @@ Mark Not Run until actually executed. Unit tests for money/tax, pricing, state t
 | V1.10 | Tool-independent Codex + Claude Code startup specification; cumulative source of truth |
 | V1.11 | Owner-approved professional UI & UX design system, F33 and M02.1/v0.2.1 before M03; baseline preserved |
 | V1.12 | Owner request 30 December 2026. F34 and T31 add same-version Windows repair to the M11 acceptance gate and M12 release checklist. |
+| V1.13 | Owner request 31 December 2026. F35 adds a photo gallery for finding and buying again items that are sold out. |
 
 Release deliverables: versioned Windows offline Setup.exe, Android APK (optional AAB later), checksum and signature information, supported device/printer list; installation/update/restore guides for nontechnical owner; CSV templates, example data, backup/restore instructions, test evidence, changelog, known issues, source and migration history. No cloud or subscription required. This specification does not itself prove implementation or testing; refer to actual repository status and test evidence. V1.11 adds planned UI changes only; no UI code or installer is changed by this revision.
 

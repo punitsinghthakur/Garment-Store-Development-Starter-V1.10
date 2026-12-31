@@ -30,6 +30,9 @@ import {
   type VariantInput,
   type StockMovement,
   type VariantDealer,
+  type ProductSource,
+  type VariantStock,
+  type galleryQuerySchema,
   type VariantListItem,
   type VariantPage,
   type createProductSchema,
@@ -115,8 +118,15 @@ export class CatalogService {
   }
 
   // ---- reading ----
-  search({ q, category, status, page }: z.infer<typeof productQuerySchema>): ProductPage {
-    const where = ['p.active = @active'];
+  /** Newest product first, because that is how a shop remembers its stock. */
+  gallery(q: z.infer<typeof galleryQuerySchema>): ProductPage {
+    return this.search({ ...q, status: 'active' }, q.stock);
+  }
+  /** `gallery` replaces the status filter: only products with a photo, whether for sale or archived. */
+  search({ q, category, status, page }: z.infer<typeof productQuerySchema>, gallery?: 'all' | 'in' | 'out'): ProductPage {
+    const where = [gallery ? 'EXISTS (SELECT 1 FROM product_photos WHERE product_id = p.id)' : 'p.active = @active'];
+    if (gallery && gallery !== 'all') where.push(`${gallery === 'out' ? 'NOT ' : ''}EXISTS (SELECT 1 FROM inventory_balances JOIN variants v ON v.id = variant_id
+      WHERE v.product_id = p.id AND available_quantity > 0)`);
     if (category) where.push('(p.category_id = @category OR p.subcategory_id = @category)');
     if (q) {
       where.push(`(p.name LIKE @like ESCAPE '\\' OR b.name LIKE @like ESCAPE '\\' OR p.id IN (
@@ -141,7 +151,7 @@ export class CatalogService {
            (SELECT coalesce(max(price_paise), 0) FROM variants WHERE product_id = p.id AND active = 1) AS maxPricePaise,
            (SELECT coalesce(min(sku), '') FROM variants WHERE product_id = p.id) AS sku,
            CASE WHEN EXISTS (SELECT 1 FROM product_photos WHERE product_id = p.id) THEN p.updated_at ELSE '' END AS photoVersion
-         ${from} ORDER BY p.name_key, p.id LIMIT ${PAGE_SIZE} OFFSET @offset`,
+         ${from} ORDER BY ${gallery ? 'p.rowid DESC' : 'p.name_key, p.id'} LIMIT ${PAGE_SIZE} OFFSET @offset`,
       )
       .all({ ...args, offset: page * PAGE_SIZE }) as (Omit<ProductSummary, 'active'> & { active: number })[];
     return {
@@ -191,6 +201,21 @@ export class CatalogService {
     this.store.audit(actor, 'dealer.reveal', v.sku);
     return this.sql(`SELECT r.id AS receipt, r.supplier_name AS name, s.phone, r.invoice_number AS invoiceNumber, r.invoice_date AS invoiceDate, i.quantity+i.bonus AS quantity
       FROM purchase_items i JOIN purchase_history r ON r.id = i.purchase_id JOIN suppliers s ON s.id = r.supplier_id WHERE i.variant_id = ? ORDER BY i.rowid DESC LIMIT 5`).all(id) as VariantDealer[];
+  }
+  /** Where a product was bought. The caller has already checked role and PIN. */
+  sourcesOf(id: string, viewer: Viewer): ProductSource[] {
+    this.store.audit(viewer.actor, 'dealer.reveal', this.product(id, viewer).name);
+    const rows = this.sql(`SELECT r.id AS receipt, r.supplier_name AS name, s.company, s.phone, s.address, r.invoice_number AS invoiceNumber, r.invoice_date AS invoiceDate,
+        r.received_at AS receivedAt, i.size, i.color, i.quantity+i.bonus AS quantity, i.unit_cost_paise AS unitCostPaise, r.awaiting_invoice AS awaitingInvoice
+      FROM valued_purchase_items i JOIN variants v ON v.id = i.variant_id JOIN purchase_history r ON r.id = i.purchase_id JOIN suppliers s ON s.id = r.supplier_id
+      WHERE v.product_id = ? ORDER BY i.sequence DESC LIMIT 200`).all(id) as (Omit<ProductSource, 'awaitingInvoice'> & { awaitingInvoice: number })[];
+    return rows.map(({ unitCostPaise, awaitingInvoice, ...r }) => ({ ...r, awaitingInvoice: !!awaitingInvoice, ...(viewer.can('cost.view') ? { unitCostPaise } : {}) }));
+  }
+  stockOf(id: string): VariantStock[] {
+    return this.sql(`SELECT v.id AS variantId, (SELECT coalesce(sum(available_quantity), 0) FROM inventory_balances WHERE variant_id = v.id) AS stock,
+        coalesce(-sum(CASE WHEN m.source_type = 'sale' THEN m.quantity END), 0) AS sold,
+        max(CASE WHEN m.source_type = 'purchase' THEN m.at END) AS lastReceived, max(CASE WHEN m.source_type = 'sale' THEN m.at END) AS lastSold
+      FROM variants v LEFT JOIN stock_movements m ON m.variant_id = v.id WHERE v.product_id = ? GROUP BY v.id`).all(id) as VariantStock[];
   }
   product(id: string, viewer: Viewer): Product {
     const row = this.sql(

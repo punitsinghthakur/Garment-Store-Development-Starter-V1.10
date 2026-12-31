@@ -28,7 +28,8 @@
     "e2e:dealers": "node tests/e2e/dealers.mjs",
     "e2e:purchases": "node tests/e2e/purchases.mjs",
     "e2e:pos": "node tests/e2e/pos.mjs",
-    "e2e:customers": "node tests/e2e/customers.mjs"
+    "e2e:customers": "node tests/e2e/customers.mjs",
+    "e2e:gallery": "node tests/e2e/gallery.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

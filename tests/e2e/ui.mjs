@@ -188,6 +188,10 @@ try {
     await page.getByTestId('dealer-card').waitFor();
     await noOverflow(`dealers ${label}`);
     await shot(`dealers-${label}`);
+    await nav(page, word('Gallery', 'गैलरी'));
+    await page.getByTestId('gallery-card').first().waitFor();
+    await noOverflow(`gallery ${label}`);
+    await shot(`gallery-${label}`);
     await nav(page, word('Customers', 'ग्राहक'));
     await page.getByLabel(word('Search name or phone', 'नाम या फ़ोन खोजें')).waitFor();
     await noOverflow(`customers ${label}`);

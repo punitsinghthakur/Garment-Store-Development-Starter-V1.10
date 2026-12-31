@@ -123,6 +123,8 @@ export const productQuerySchema = z.object({
   status: z.enum(['active', 'archived']).default('active'),
   page: z.coerce.number().int().min(0).max(100_000).default(0),
 });
+/** The gallery shows every product with a photo, also when it is sold out or archived. */
+export const galleryQuerySchema = productQuerySchema.omit({ status: true }).extend({ stock: z.enum(['all', 'out', 'in']).default('all') });
 export const PAGE_SIZE = 50;
 
 export interface Barcode {
@@ -198,6 +200,24 @@ export interface VariantDealer {
   invoiceNumber: string;
   invoiceDate: string;
   quantity: number;
+}
+/** Every receipt of a product, newest first; one line per size and colour. Administrators only, after the PIN. */
+export interface ProductSource extends VariantDealer {
+  company: string;
+  address: string;
+  size: string;
+  color: string;
+  receivedAt: string;
+  /** Rate on the supplier invoice, or the estimate while that invoice is awaited. */
+  unitCostPaise?: number;
+  awaitingInvoice: boolean;
+}
+export interface VariantStock {
+  variantId: string;
+  stock: number;
+  sold: number;
+  lastReceived: string | null;
+  lastSold: string | null;
 }
 export interface ProductPage {
   items: ProductSummary[];
