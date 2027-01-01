@@ -1,5 +1,8 @@
 # Documentation and application changelog
 
+## 2027-01-01 — v0.5.0-alpha.7 (branch build, unreleased)
+- People who manage prices can sell below the lowest price directly from the bill. Below cost needs an owner or admin. Each such sale is audited. Roadmap V1.14.
+
 ## 2027-01-01 — v0.5.0-alpha.6 (branch build, unreleased)
 - Billing warns people who manage prices when discounts take an item below its lowest price, before the bill is reviewed.
 - A declined sale names the item and the reason. Lowest price and cost stay undisclosed to cashiers.

@@ -1,10 +1,10 @@
 # Garment Store Management System
-## Master Development Specification V1.13 — Local-First Desktop & Mobile, Professional UI Edition
+## Master Development Specification V1.14 — Local-First Desktop & Mobile, Professional UI Edition
 
 **Baseline:** 29 December 2026 | **Status:** Includes the approved UI upgrade and 30 December 2026 Windows repair requirement. See PROJECT_STATUS.md for actual implementation progress.
 **Purpose:** A complete, installable retail management system for small Indian garment stores, with no mandatory cloud expenditure and no technical setup required by the shopkeeper. This specification is the source of truth for Codex, Claude Code and human developers. English is used for technical precision; the application supports Hindi and English.
 
-> V1.13 is the **documentation version**, independent of application release numbers. V1.10 to V1.12 are preserved in Git history. App development began at M00; continue from the latest verified milestone as recorded in PROJECT_STATUS.md. Preserve this baseline and all future revisions.
+> V1.14 is the **documentation version**, independent of application release numbers. V1.10 to V1.13 are preserved in Git history. App development began at M00; continue from the latest verified milestone as recorded in PROJECT_STATUS.md. Preserve this baseline and all future revisions.
 
 ## 1. Final scope and decisions
 
@@ -125,7 +125,7 @@ IDs are permanent; features are Planned unless recorded otherwise in PROJECT_STA
 - Opening stock, counts, damage, adjustments, reversal and transfer all produce auditable movements and cost entries. Do not edit/delete confirmed ledger/invoice lines; void via linked reversal with reason, author and time. Old documents preserve snapshot names/SKU/rates/taxes. Use explicit return quantity maximum = originally sold/received less prior valid returns.
 
 ### Price and labels
-Store purchase cost, genuine MRP, suggested discounted selling price, optional minimum, and actual sale line price separately. Reprice current cart only by default; permanent change is separate permission/action and audited. MRP/consumer rules apply where relevant; never increase a price beyond lawful MRP or misrepresent a discount; printed MRP/offered price should match valid commercial policy. Support item and bill discounts, allocate bill discount deterministically to lines; no negative total. Under-floor or under-cost sale triggers appropriate authorization/warning without disclosing cost to cashier. Same SKU may have two cart lines with different actual prices. Purchase prices can change by batch; no historical rewrite.
+Store purchase cost, genuine MRP, suggested discounted selling price, optional minimum, and actual sale line price separately. Reprice current cart only by default; permanent change is separate permission/action and audited. MRP/consumer rules apply where relevant; never increase a price beyond lawful MRP or misrepresent a discount; printed MRP/offered price should match valid commercial policy. Support item and bill discounts, allocate bill discount deterministically to lines; no negative total. Under-floor or under-cost sale triggers appropriate authorization/warning without disclosing cost to cashier. Acceptance happens in the bill itself, without editing the product: price.manage for under-floor, owner/admin for under-cost, always audited. Same SKU may have two cart lines with different actual prices. Purchase prices can change by batch; no historical rewrite.
 Label templates include shop name/logo, identifier/human-readable text, product/brand, size/color, MRP, discounted price, optional % and contact/address; configurable dimensions (e.g. 40x25/50x30/50x50 mm), types and field placement. Validate legal required declarations before disabling fields. Save template, preview, select qty, bulk print by received stock, reprint with audit. Barcode contains identifier only, not private supplier or price; repricing does not change barcode but price label needs reprint. Existing manufacturer code mapping must be unambiguous.
 
 ### Dealer returns lifecycle
@@ -342,6 +342,7 @@ Mark Not Run until actually executed. Unit tests for money/tax, pricing, state t
 | V1.11 | Owner-approved professional UI & UX design system, F33 and M02.1/v0.2.1 before M03; baseline preserved |
 | V1.12 | Owner request 30 December 2026. F34 and T31 add same-version Windows repair to the M11 acceptance gate and M12 release checklist. |
 | V1.13 | Owner request 31 December 2026. F35 adds a photo gallery for finding and buying again items that are sold out. |
+| V1.14 | Owner request 1 January 2027. F05/F13: a price below the lowest price is accepted in the bill by an authorised seller. |
 
 Release deliverables: versioned Windows offline Setup.exe, Android APK (optional AAB later), checksum and signature information, supported device/printer list; installation/update/restore guides for nontechnical owner; CSV templates, example data, backup/restore instructions, test evidence, changelog, known issues, source and migration history. No cloud or subscription required. This specification does not itself prove implementation or testing; refer to actual repository status and test evidence. V1.11 adds planned UI changes only; no UI code or installer is changed by this revision.
 

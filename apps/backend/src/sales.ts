@@ -9,6 +9,9 @@ import type { Store } from './store';
 type Shop={name:string;gst_registered:number;fy_start_month:number;invoice_prefix:string};
 type Product={sku:string;name:string;size:string;color:string;hsn:string;mrpPaise:number;suggestedPaise:number;floor:number|null};
 type Line=SaleReceipt['lines'][number];
+/** What this seller may accept in a bill: below the lowest price, below cost. */
+export type PriceRights={floor:boolean;cost:boolean};
+const skus=(lines:{sku:string}[])=>[...new Set(lines.map(l=>l.sku))].join(', ');
 const refuse=(reason:keyof typeof SALE_REFUSALS,sku:string)=>new ConflictException(SALE_REFUSALS[reason]+': '+sku);
 
 function invoiceNumber(store:Store,shop:string,profile:Shop,now:Date) {
@@ -19,7 +22,7 @@ function invoiceNumber(store:Store,shop:string,profile:Shop,now:Date) {
   return [profile.invoice_prefix,year+'-'+String(year+1).slice(-2),String(n).padStart(6,'0')].filter(Boolean).join('/');
 }
 
-function price(store:Store,input:ConfirmSale) {
+function price(store:Store,input:ConfirmSale,rights:PriceRights) {
   const lookup=store.db.prepare(`SELECT v.sku,p.name,p.hsn,coalesce(s.name,'') AS size,coalesce(c.name,'') AS color,
     v.mrp_paise AS mrpPaise,v.price_paise AS suggestedPaise,v.floor_paise AS floor
     FROM variants v JOIN products p ON p.id=v.product_id
@@ -32,6 +35,7 @@ function price(store:Store,input:ConfirmSale) {
       input.payments.reduce((n,p)=>n+p.amountPaise,input.creditPaise??0)!==totalPaise)
     throw new BadRequestException('Check discounts and payment total');
   const shares=discountShares(amounts,input.billDiscountPaise);
+  const low:{sku:string;floorPaise:number;soldPaise:number}[]=[];
   const lines=input.lines.map((line,i)=>{
     const variant=lookup.get(line.variantId) as Product|undefined;
     if(!variant) throw new ConflictException('Active variant required');
@@ -39,10 +43,12 @@ function price(store:Store,input:ConfirmSale) {
     const billDiscountPaise=shares[i];
     const net=amounts[i]-billDiscountPaise;
     if(line.ratePaise>variant.mrpPaise) throw refuse('mrp',variant.sku);
-    if(net<=0||net<(floor??0)*line.quantity) throw refuse('price',variant.sku);
+    if(net<=0) throw refuse('price',variant.sku);
+    if(net<(floor??0)*line.quantity) low.push({sku:variant.sku,floorPaise:floor!*line.quantity,soldPaise:net});
     return {...line,...snapshot,billDiscountPaise,totalPaise:net};
   });
-  return {lines,totalPaise};
+  if(low.length&&!(input.lowPrice&&rights.floor)) throw refuse('price',skus(low));
+  return {lines,totalPaise,low};
 }
 
 function consume(store:Store,shop:string,sale:string,position:number,line:Line,at:string,actor:string) {
@@ -53,7 +59,6 @@ function consume(store:Store,shop:string,sale:string,position:number,line:Line,a
     throw new ConflictException('Check available stock');
   if(before.pending) throw refuse('pending',line.sku);
   const cost=-valuation(store,shop,id,before.onsite,-line.quantity);
-  if(line.totalPaise<cost) throw refuse('price',line.sku);
   const lineId=randomUUID();
   db.prepare('INSERT INTO sale_lines VALUES(?,?,?,?,?,?,?)').run(lineId,sale,position,id,line.quantity,line.totalPaise,cost);
   let remaining=line.quantity;
@@ -76,7 +81,8 @@ function consume(store:Store,shop:string,sale:string,position:number,line:Line,a
   return cost;
 }
 
-export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:string,channel:string,all=false):SaleReceipt {
+export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:string,channel:string,all=false,
+  rights:PriceRights={floor:false,cost:false}):SaleReceipt {
   const db=store.db;
   const hash=createHash('sha256').update(JSON.stringify([actor,channel,input])).digest('hex');
   const result=db.transaction(()=>{
@@ -88,7 +94,7 @@ export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:stri
     }
     const profile=db.prepare('SELECT name,gst_registered,fy_start_month,invoice_prefix FROM stores WHERE id=?').get(shop) as Shop;
     if(profile.gst_registered) throw new ConflictException('GST billing is not available yet');
-    const {lines,totalPaise}=price(store,input);
+    const {lines,totalPaise,low}=price(store,input,rights);
     const customer=saleCustomer(store,shop,input);
     const now=new Date(),at=now.toISOString(),id=randomUUID();
     const receipt:SaleReceipt={id,at,storeName:profile.name,invoiceNumber:invoiceNumber(store,shop,profile,now),
@@ -97,7 +103,10 @@ export function confirmSale(store:Store,shop:string,input:ConfirmSale,actor:stri
     db.prepare('INSERT INTO sales VALUES(?,?,?,?,?,?,?,?,?,?)')
       .run(id,shop,input.requestId,hash,actor,channel,at,receipt.invoiceNumber,totalPaise,JSON.stringify(receipt));
     closeHeld(store,shop,all,input,id,actor,at);
-    const cost=lines.reduce((n,line,i)=>n+consume(store,shop,id,i,line,at,actor),0);
+    const costs=lines.map((line,i)=>consume(store,shop,id,i,line,at,actor)),cost=costs.reduce((a,b)=>a+b,0);
+    const loss=lines.filter((line,i)=>line.totalPaise<costs[i]);
+    if(loss.length&&!(input.lowPrice==='cost'&&rights.cost)) throw refuse(rights.cost?'cost':'price',skus(loss));
+    if(low.length||loss.length) store.audit(actor,'sale.price.exception',JSON.stringify({id,belowFloor:low,belowCost:loss.map(l=>l.sku)}));
     const entry=randomUUID();
     db.prepare("INSERT INTO journal_entries VALUES(?,?,'sale',?,?,?)").run(entry,shop,id,at,actor);
     const post=db.prepare('INSERT INTO journal_lines(entry_id,account,debit_paise,credit_paise) VALUES(?,?,?,?)');

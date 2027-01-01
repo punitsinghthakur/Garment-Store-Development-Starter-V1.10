@@ -39,7 +39,9 @@ export const saleSchema=z.object({
   customerId:z.string().uuid().optional(),
   /** The part of the total this customer pays later. Payments and credit together make the total. */
   creditPaise:amount.min(1).optional(),
-  dueDate:z.iso.date().optional()
+  dueDate:z.iso.date().optional(),
+  /** The seller accepts a price below the lowest price, or below cost as well. Ignored without the right to do so. */
+  lowPrice:z.enum(['floor','cost']).optional()
 }).strict().refine(s=>!s.creditPaise||s.customerId,'Credit needs a customer').refine(s=>!s.dueDate||s.creditPaise,'Due date is for credit')
   .refine(s=>s.creditPaise||s.payments.length,'Payment required')
   .refine(s=>new Set(s.payments.map(p=>p.mode)).size===s.payments.length,'Duplicate payment method');
@@ -55,8 +57,8 @@ export function discountShares(amounts:number[],billDiscountPaise:number):number
     return share;
   });
 }
-/** Why a confirmation was declined. The server adds ": SKU". Floor and cost share one reason, so neither is disclosed. */
-export const SALE_REFUSALS={mrp:'Above MRP',price:'Below the allowed price',stock:'Not enough stock',pending:'Supplier invoice pending'} as const;
+/** Why a confirmation was declined. The server adds ": SKU, SKU". `cost` is only told to administrators; others get `price`, which hides whether floor or cost was the limit. */
+export const SALE_REFUSALS={mrp:'Above MRP',price:'Below the allowed price',cost:'Below cost',stock:'Not enough stock',pending:'Supplier invoice pending'} as const;
 
 export const MAX_HELD_BILLS=50;
 /** `requestId` is the cart's own ID; version 0 is a cart that was never held. */

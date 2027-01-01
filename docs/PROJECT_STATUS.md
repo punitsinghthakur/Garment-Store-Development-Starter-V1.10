@@ -5,6 +5,16 @@ Current milestone: **M05 in progress (local branch `m05-pos`, installed version 
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
 
+## M05 Sell below the lowest price from the bill (v0.5.0-alpha.7, 2027-01-01)
+- Owner decision, 2027-01-01: selling below the lowest price must be accepted in the bill itself, without opening the product.
+- [x] F05/F13. Anyone with price.manage (owner, admin and manager by default) sees a warning and confirms with "Sell at this price". No PIN or reason is asked. The product keeps its lowest price.
+- [x] Below purchase cost, only an owner or admin who may see cost can accept, after a loss warning. Implementation choice, not yet confirmed by the owner. Others are told only that the price is below the allowed limit.
+- [x] A cashier cannot accept a low price. They can hold the bill; the owner or an admin opens it from Held bills and sells it. Each accepted sale is audited as sale.price.exception with item, lowest price and sold price. MRP stays a hard limit.
+- [x] Node 24 full suite 107/107, lint, typecheck. UI, catalog, access, dealers, purchases and gallery E2E passed on the development build. Packaged alpha.7 passed POS (₹698 against ₹700, and a sale below cost), customer E2E and the unpacked alpha.6 → alpha.7 upgrade. Reviewed [the bill](screenshots/v0.5.0-alpha.7/sell-below.png).
+- [x] Built unsigned artifacts/v0.5.0-alpha.7/GarmentStorePOC-Setup-0.5.0-alpha.7-x64.exe locally. SHA-256 fddcd75b13dd3fb1405e720eb6cc02a6f8a5420f00fdbb42c89162e0441e3a24.
+- [ ] Not Run — alpha.7 setup execution, remote CI for alpha.7, physical Android, scanner, paper print and accountant review.
+- [ ] Next in M05: cancellation reversal and GST rules.
+
 ## M05 Clear reasons when a sale is declined (v0.5.0-alpha.6, 2027-01-01)
 - Owner report, 2027-01-01: a shirt could not be sold. Rate ₹799 less ₹1 less a bill discount of ₹100 is ₹698, below its lowest price of ₹700. Stock, cost and supplier invoice were fine, checked in a copy of that day's automatic backup. The rule worked; the message named only "stock, rates and pending supplier invoices".
 - [x] F13 billing now warns before review when an item falls below its lowest price, with the price, the amount after discounts and the shortfall. Only people who manage prices or the catalog see it.
@@ -13,8 +23,8 @@ Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 5252427
 - [x] Reviewed [the warning](screenshots/v0.5.0-alpha.6/below-floor.png).
 - [x] Built unsigned artifacts/v0.5.0-alpha.6/GarmentStorePOC-Setup-0.5.0-alpha.6-x64.exe locally. SHA-256 be086c59887c62d81191ff5525a3efb5165f632b1fb53408c0e56430f891e1bf.
 - The owner PC ran v0.5.0-alpha.5 on 2027-01-01 after v0.4.0-alpha.5; app.log shows a normal start and a pre-migration backup.
-- [ ] Not Run — alpha.6 setup execution, remote CI for alpha.5 and alpha.6, physical Android, scanner, paper print and accountant review.
-- [ ] Next: F05 authorised price exception (sell below the lowest price with approval and reason), then cancellation reversal and GST rules.
+- [x] GitHub CI 53172289137 and Windows installer 53172289186 passed at 1603a63. This includes the customer width check that failed for alpha.4.
+- [ ] Not Run — alpha.6 setup execution, physical Android, scanner, paper print and accountant review.
 
 ## M05 Old customer balances and reorder from the gallery (v0.5.0-alpha.5, 2026-12-31)
 - [x] F15 migration 24. A role with accounts.manage can enter one old balance per customer from the paper book, with date and note. It posts customer_receivable against opening_equity, never sales or cash, and counts toward the credit limit for new credit. Entry itself is not blocked by the limit.

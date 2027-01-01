@@ -167,8 +167,10 @@ test('permissions, price policy and payment errors leave inventory unchanged',as
   const why=async(body:unknown)=>{const r=await sell(body);expect(r.status).toBe(409);return r.body.message;};
   const {sku}=(await b.desktop('GET','/variants?q=&page=0')).body.items.find((v:{id:string})=>v.id===first.id);
   expect(await why(bill(1,100001))).toBe('Above MRP: '+sku);
-  // Below cost and below floor read the same, so a cashier learns neither.
-  expect(await why(bill(1,49999))).toBe('Below the allowed price: '+sku);
+  // Below cost and below floor read the same to a cashier, who learns neither.
+  expect(await why(bill(1,49999))).toBe('Below cost: '+sku);
+  const low=await cashier.as('POST','/sales',{...bill(1,49999),lowPrice:'cost'});
+  expect([low.status,low.body.message]).toEqual([409,'Below the allowed price: '+sku]);
   expect(await why(bill(11))).toBe('Not enough stock: '+sku);
   db.prepare('UPDATE variants SET floor_paise=70000 WHERE id=?').run(first.id);
   expect(await why({...bill(),billDiscountPaise:10001,payments:bill(1,69999).payments})).toBe('Below the allowed price: '+sku);
@@ -180,6 +182,29 @@ test('permissions, price policy and payment errors leave inventory unchanged',as
   const result=await cashier.as('POST','/sales',bill());
   expect(result.status).toBe(201);
   expect(JSON.stringify(result.body)).not.toMatch(/cost|supplier|floor|profit/i);
+});
+
+test('a price below the lowest price is accepted in the bill by those who manage prices, below cost by an administrator',async()=>{
+  const {b,db,first,bill,sell,stock}=await shop();
+  const cashier=await addUser(b,'cashier'),manager=await addUser(b,'manager');
+  db.prepare('UPDATE variants SET floor_paise=70000 WHERE id=?').run(first.id);
+  const at=(rate:number,lowPrice?:string)=>({...bill(1,rate),...(lowPrice&&{lowPrice})});
+  expect((await cashier.as('POST','/sales',at(65000,'floor'))).status).toBe(409);
+  expect((await sell(at(65000,'anything'))).status).toBe(400);
+  const request=at(65000,'floor'),sale=await manager.as('POST','/sales',request);
+  expect(sale.status).toBe(201);
+  expect(sale.body.totalPaise).toBe(65000);
+  expect((await manager.as('POST','/sales',request)).body).toEqual(sale.body);
+  const loss=await manager.as('POST','/sales',at(40000,'cost'));
+  expect([loss.status,loss.body.message]).toEqual([409,expect.stringMatching(/^Below the allowed price: /)]);
+  expect((await sell(at(40000,'floor'))).body.message).toMatch(/^Below cost: /);
+  expect(stock()).toBe(9);
+  expect((await sell(at(40000,'cost'))).status).toBe(201);
+  expect(stock()).toBe(8);
+  expect((await sell(at(100001,'cost'))).body.message).toMatch(/^Above MRP/);
+  const log=db.prepare("SELECT detail FROM audit_logs WHERE action='sale.price.exception' ORDER BY rowid").pluck().all().map(x=>JSON.parse(x as string));
+  expect(log).toMatchObject([{belowFloor:[{floorPaise:70000,soldPaise:65000}],belowCost:[]},{belowFloor:[{soldPaise:40000}],belowCost:[expect.any(String)]}]);
+  expect(db.prepare('SELECT floor_paise FROM variants WHERE id=?').pluck().get(first.id)).toBe(70000);
 });
 
 const holdOf=(sale:{requestId:string;lines:unknown[]},label='Blue bag',version=0)=>

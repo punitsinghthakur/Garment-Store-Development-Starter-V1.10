@@ -37,7 +37,7 @@ function writeCart(user:string,cart:Saved){
 const decimal={htmlInput:{inputMode:'decimal' as const,maxLength:14}};
 const amount=(value:string)=>value.trim()?parseRupees(value)??-1:0;
 const refused=(e:Error|null)=>e instanceof ApiError&&[400,403,404,409].includes(e.status);
-const reasons={mrp:'posAboveMrp',price:'posBelowPrice',stock:'posShort',pending:'posPending'} as const;
+const reasons={mrp:'posAboveMrp',price:'posBelowPrice',cost:'posBelowCost',stock:'posShort',pending:'posPending'} as const;
 const others:Record<string,TextKey>={'Held bill changed':'heldChanged','Credit limit exceeded':'posCreditOver','This customer is archived':'posCustomerGone'};
 /** Names the reason and the item when the server declined a sale. */
 function whyDeclined(e:Error|null,t:(key:TextKey)=>string){
@@ -73,7 +73,7 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
   const [scanning,setScanning]=useState(0);
   const list=useQuery({queryKey:['pos',q,page],enabled:active&&online&&gst===false,queryFn:()=>search(q,page),retry:false});
   // Only people who manage prices may see the lowest price; for them the bill warns before it is sent.
-  const {permissions}=useSession(),seesFloor=permissions.includes('price.manage')||permissions.includes('catalog.manage');
+  const {permissions}=useSession(),canLower=permissions.includes('price.manage'),seesFloor=canLower||permissions.includes('catalog.manage');
   const skus=[...new Set(rows.map(r=>r.item.sku))].sort();
   const floors=useQuery({queryKey:['pos','floors',skus],enabled:active&&online&&seesFloor&&skus.length>0,placeholderData:old=>old,
     queryFn:async()=>new Map((await Promise.all(skus.map(sku=>search(sku,0)))).flatMap(p=>p.items.map(v=>[v.id,v.floorPaise??0] as const)))});
@@ -159,17 +159,21 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
     return net<least?[{key:rows[i].key,sku:rows[i].item.sku,net,least}]:[];
   });
   const draft:ConfirmSale={requestId,lines,billDiscountPaise,payments,
-    ...(customer&&{customerId:customer.id}),...(creditPaise>0&&{creditPaise,...(dueDate&&{dueDate})}),...(held&&{held:{id:held.id,version:held.version}})};
-  const ready=online&&!scanning&&!invalid&&!rows.some(r=>short(r.item))&&!low.length&&due===0&&creditPaise>=0&&!overLimit&&(!buyer||buyer.active)&&
+    ...(customer&&{customerId:customer.id}),...(creditPaise>0&&{creditPaise,...(dueDate&&{dueDate})}),...(held&&{held:{id:held.id,version:held.version}}),...(low.length>0&&canLower&&{lowPrice:'floor' as const})};
+  const ready=online&&!scanning&&!invalid&&!rows.some(r=>short(r.item))&&(!low.length||canLower)&&due===0&&creditPaise>=0&&!overLimit&&(!buyer||buyer.active)&&
     saleSchema.safeParse(draft).success;
   const declined=refused(save.error);
+  // A declined price can be accepted here by someone who may; the server checks the right again.
+  const why=declined?save.error!.message:'';
+  const accept=why.startsWith(SALE_REFUSALS.cost)?'cost' as const:why.startsWith(SALE_REFUSALS.price)&&canLower&&!review?.lowPrice?'floor' as const:null;
   const locked=save.isPending||!!sent;
-  function confirm(){
-    if(!review)return;
+  function confirm(bill=review){
+    if(!bill)return;
+    setReview(bill);
     // Written before the request leaves: a crash now must end in a retry of this bill, never in a new one.
-    writeCart(userId,{requestId,rows,discount,paid,held,sent:review,customer,credit,dueDate});
-    setSent(review);
-    save.mutate(review);
+    writeCart(userId,{requestId,rows,discount,paid,held,sent:bill,customer,credit,dueDate});
+    setSent(bill);
+    save.mutate(bill);
   }
   function resume(bill:HeldBill){
     setRequestId(crypto.randomUUID());
@@ -252,7 +256,7 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
               <Button disabled={invalid||rest<=0} onClick={()=>setCredit(rupeesInput(rest))}>{t('posCreditRest')}</Button>
             </Box>}
             {overLimit&&<Alert severity="warning">{t('posCreditOver')}</Alert>}
-            {low.map(l=><Alert key={l.key} severity="warning" data-testid="below-floor">{l.sku} · {t('posFloor')} {money(l.least)} · {t('posAfterDiscount')} {money(l.net)}. {t('posFloorFix')} {money(l.least-l.net)}</Alert>)}
+            {low.map(l=><Alert key={l.key} severity="warning" data-testid="below-floor">{l.sku} · {t('posFloor')} {money(l.least)} · {t('posAfterDiscount')} {money(l.net)}. {t(canLower?'posFloorOk':'posFloorAsk')}</Alert>)}
             {!invalid&&<Typography aria-live="polite" color={due<0?'error':'text.secondary'}>{t(due<0?'posOver':'posDue')} · {money(Math.abs(due))}</Typography>}
             <Button variant="contained" disabled={!ready} onClick={()=>setReview(draft)}>{t('posReview')}</Button>
           </Stack>
@@ -281,12 +285,14 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
         <Typography variant="h2">{t('posTotal')} · {money(total)}</Typography>
         {payments.map(p=><Typography key={p.mode}>{t(labels[p.mode])} {rupeesInput(p.amountPaise)}</Typography>)}
         {creditPaise>0&&<Typography sx={{fontWeight:700}}>{t('credit')} {money(creditPaise)}{dueDate&&' · '+t('dueDate')+' '+new Date(dueDate).toLocaleDateString('en-IN')}</Typography>}
-        {(declined||(sent&&!save.isPending))&&<Alert severity="error">{declined?whyDeclined(save.error,t):t('posUnknown')}</Alert>}
+        {!declined&&low.map(l=><Alert key={l.key} severity="warning">{l.sku} · {t('posFloor')} {money(l.least)} · {t('posAfterDiscount')} {money(l.net)}</Alert>)}
+        {(declined||(sent&&!save.isPending))&&<Alert severity={accept?'warning':'error'}>{declined?whyDeclined(save.error,t):t('posUnknown')}</Alert>}
         {!online&&<Alert severity="warning">{t('offline')}</Alert>}
       </Stack></DialogContent>
       <DialogActions>
         <Button disabled={locked} onClick={cancel}>{t('cancel')}</Button>
-        <Button variant="contained" disabled={!online||save.isPending||declined} onClick={confirm}>{t(sent&&!save.isPending?'retry':'posConfirm')}</Button>
+        {accept&&review?<Button variant="contained" color="warning" disabled={!online} onClick={()=>confirm({...review,lowPrice:accept})}>{t('posSellAnyway')}</Button>
+          :<Button variant="contained" disabled={!online||save.isPending||declined} onClick={()=>confirm()}>{t(sent&&!save.isPending?'retry':review?.lowPrice?'posSellAnyway':'posConfirm')}</Button>}
       </DialogActions>
     </Dialog>
   </>;

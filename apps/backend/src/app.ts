@@ -287,7 +287,8 @@ class ApiController {
   }
   @Allow('device') @Needs('sales.bill') @Post('sales')
   sell(@Body(new Zod(saleSchema)) input:z.infer<typeof saleSchema>,@Req() req:Req) {
-    return confirmSale(this.store,this.purchases.storeId(req.user.id),input,req.actor,req.channel,isAdministrator(req.user.role));
+    return confirmSale(this.store,this.purchases.storeId(req.user.id),input,req.actor,req.channel,isAdministrator(req.user.role),
+      {floor:this.viewer(req).can('price.manage'),cost:isAdministrator(req.user.role)&&this.viewer(req).can('price.manage')&&this.viewer(req).can('cost.view')});
   }
 
   @Allow('device') @Needs('stock.manage') @Post('inventory/:id/transfer')
