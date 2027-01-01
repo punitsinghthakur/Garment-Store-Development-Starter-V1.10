@@ -44,6 +44,20 @@ export const saleSchema=z.object({
   .refine(s=>s.creditPaise||s.payments.length,'Payment required')
   .refine(s=>new Set(s.payments.map(p=>p.mode)).size===s.payments.length,'Duplicate payment method');
 
+/** Splits the bill discount over the lines in cart order, in proportion to their amounts. Every paise is given out exactly once. */
+export function discountShares(amounts:number[],billDiscountPaise:number):number[] {
+  const subtotal=amounts.reduce((a,b)=>a+b,0);
+  let cumulative=0,allocated=0;
+  return amounts.map(n=>{
+    cumulative+=n;
+    const until=Number(BigInt(cumulative)*BigInt(billDiscountPaise)/BigInt(subtotal)),share=until-allocated;
+    allocated=until;
+    return share;
+  });
+}
+/** Why a confirmation was declined. The server adds ": SKU". Floor and cost share one reason, so neither is disclosed. */
+export const SALE_REFUSALS={mrp:'Above MRP',price:'Below the allowed price',stock:'Not enough stock',pending:'Supplier invoice pending'} as const;
+
 export const MAX_HELD_BILLS=50;
 /** `requestId` is the cart's own ID; version 0 is a cart that was never held. */
 export const holdSchema=z.object({

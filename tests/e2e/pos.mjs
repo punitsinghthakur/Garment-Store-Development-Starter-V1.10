@@ -211,6 +211,44 @@ try {
   assert.equal((await api(page,'GET','/inventory')).body.items.find(v=>v.variantId===b.id).available,1);
   await press('New bill').click();
   await page.getByText(/Scan a barcode or select/).waitFor();
+  // Owner report 2027-01-01: 799 less 1 less 100 is 698, below the lowest price of 700.
+  const low=(await api(page,'POST','/products',{requestId:'ui-product-low',product:{name:'Formal Shirt',category:'Shirts',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[
+    {size:'XL',color:'Blue',sku:'LOW-XL',barcode:'',mrpPaise:99900,pricePaise:79900,floorPaise:70000},{size:'L',color:'Blue',sku:'COST-L',barcode:'',mrpPaise:99900,pricePaise:79900,floorPaise:null}]})).body.variants;
+  assert.equal((await api(page,'POST','/purchases',{requestId:'pos-stock-low',supplierId:dealer.body.id,invoiceNumber:'POS-LOW',invoiceDate:'2026-01-01',lines:low.map(v=>({variantId:v.id,quantity:2,unitCostPaise:47500}))})).status,201);
+  const at=label=>page.getByLabel(label);
+  const add=async sku=>{await at(/Scan barcode/).fill(sku);await at(/Scan barcode/).press('Enter');await at(/Actual rate/).waitFor();};
+  await add('LOW-XL');
+  await at(/^Discount/).fill('1');
+  await at(/Bill discount/).fill('100');
+  await at(/UPI ₹/).fill('698');
+  const warning=page.getByTestId('below-floor');
+  await warning.filter({hasText:'LOW-XL · Lowest price ₹700 · after discounts ₹698. Short by ₹2'}).waitFor();
+  assert(await press('Review bill').isDisabled());
+  await warning.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(350);
+  await page.screenshot({path:path.join(dir,'below-floor.png')});
+  await at(/Bill discount/).fill('98');
+  await at(/UPI ₹/).fill('700');
+  await warning.waitFor({state:'detached'});
+  await press('Review bill').click();
+  await press('Confirm sale').click();
+  await page.getByText('Sale recorded',{exact:true}).waitFor();
+  await press('New bill').click();
+  // Below cost: the server declines, names the item and the way out, and the corrected bill is sold.
+  await add('COST-L');
+  await at(/Actual rate/).fill('400');
+  await at(/Cash ₹/).fill('400');
+  await press('Review bill').click();
+  await press('Confirm sale').click();
+  await page.getByText(/COST-L · After discounts the price is below the allowed limit/).waitFor();
+  await page.screenshot({path:path.join(dir,'declined.png')});
+  await press('Cancel').click();
+  await at(/Actual rate/).fill('600');
+  await at(/Cash ₹/).fill('600');
+  await press('Review bill').click();
+  await press('Confirm sale').click();
+  await page.getByText('Sale recorded',{exact:true}).waitFor();
+  console.log('PASS below lowest price warns before review, below cost is explained, corrected bills are sold');
   console.log('PASS hold, resume, discard, open bill after restart, lost confirmation across restart gives one sale');
   console.log('PASS invoice search, failed print, A4 retry, 80mm and 58mm copies, one sale and unchanged balances');
   console.log('PASS barcode, stock limit, separate rates, discounts, navigation, six widths in both languages, split payment, lost response retry, receipt and stock');

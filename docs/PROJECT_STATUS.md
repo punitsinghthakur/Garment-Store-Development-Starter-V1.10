@@ -1,9 +1,20 @@
 # Project status
 
 Date: 2026-12-31
-Current milestone: **M05 in progress (local branch `m05-pos`, installed version v0.4.0-alpha.5)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
+Current milestone: **M05 in progress (local branch `m05-pos`, installed version v0.5.0-alpha.5)**. Owner decision 2026-12-30 — run automated tests after significant features, commit safe checkpoints, group two to four related features per alpha installer and reserve owner PC acceptance for major milestones. Keep deferred hardware and production gates open.
 Owner decision 2026-12-29: create a separate trial branch and validate via GitHub Actions from mobile before trying the Windows EXE on a real PC. M00 Android, clean-PC and paper-print gates remain open.
 Baseline: v0.2.1 commit 311cd0cc8c38875f36dbe6a1fd02ac39b82abaff; CI run 52524273467 and installer run 52524273606 succeeded; actual screenshots in docs/screenshots/v0.2.1. No physical-device acceptance implied.
+
+## M05 Clear reasons when a sale is declined (v0.5.0-alpha.6, 2027-01-01)
+- Owner report, 2027-01-01: a shirt could not be sold. Rate ₹799 less ₹1 less a bill discount of ₹100 is ₹698, below its lowest price of ₹700. Stock, cost and supplier invoice were fine, checked in a copy of that day's automatic backup. The rule worked; the message named only "stock, rates and pending supplier invoices".
+- [x] F13 billing now warns before review when an item falls below its lowest price, with the price, the amount after discounts and the shortfall. Only people who manage prices or the catalog see it.
+- [x] A declined sale names the item and the reason: above MRP, below the allowed price, not enough stock, or dealer bill missing. Below lowest price and below cost read the same, so neither is disclosed to a cashier.
+- [x] Node 24 full suite 106/106, lint, typecheck. UI, catalog, access, dealers and purchases E2E passed on the development build. Packaged alpha.6 passed POS (including the reported bill), customer and gallery E2E and the unpacked upgrades from alpha.4 and alpha.5. The upgrade test no longer expects a pre-migration backup when the database version is unchanged.
+- [x] Reviewed [the warning](screenshots/v0.5.0-alpha.6/below-floor.png).
+- [x] Built unsigned artifacts/v0.5.0-alpha.6/GarmentStorePOC-Setup-0.5.0-alpha.6-x64.exe locally. SHA-256 be086c59887c62d81191ff5525a3efb5165f632b1fb53408c0e56430f891e1bf.
+- The owner PC ran v0.5.0-alpha.5 on 2027-01-01 after v0.4.0-alpha.5; app.log shows a normal start and a pre-migration backup.
+- [ ] Not Run — alpha.6 setup execution, remote CI for alpha.5 and alpha.6, physical Android, scanner, paper print and accountant review.
+- [ ] Next: F05 authorised price exception (sell below the lowest price with approval and reason), then cancellation reversal and GST rules.
 
 ## M05 Old customer balances and reorder from the gallery (v0.5.0-alpha.5, 2026-12-31)
 - [x] F15 migration 24. A role with accounts.manage can enter one old balance per customer from the paper book, with date and note. It posts customer_receivable against opening_equity, never sales or cash, and counts toward the credit limit for new credit. Entry itself is not blocked by the limit.

@@ -20,7 +20,7 @@ try {
   const sample=await api(page, 'POST', '/samples', { requestId: crypto.randomUUID(), name: 'Upgrade survivor', quantity: 7 });
   const from = (await api(page, 'GET', '/status')).body.schemaVersion;
   let variantId,oldReceipt,oldJob,oldHold,oldCustomer;
-  if ([17,18,19,20,21,22,23].includes(from)) {
+  if ([17,18,19,20,21,22,23,24].includes(from)) {
     const dealer=await api(page,'POST','/suppliers',{requestId:crypto.randomUUID(),profile:{name:'Upgrade Dealer',company:'',contactPerson:'',phone:'',whatsapp:'',email:'',address:'',gstRegistered:false,gstin:'',pan:'',paymentTermsDays:30,creditLimitPaise:null}});
     assert.equal(dealer.status,201);
     const product=await api(page,'POST','/products',{requestId:crypto.randomUUID(),product:{name:'Upgrade Jacket',category:'Jackets',subcategory:'',brand:'',gender:'men',fabric:'Cotton',design:'',season:'',unit:'pcs',hsn:'6205'},variants:[{size:'M',color:'Red',sku:'UPGRADE-M',barcode:'',mrpPaise:100000,pricePaise:80000,floorPaise:null}]});
@@ -39,6 +39,7 @@ try {
         oldCustomer=customer.body.id;
         assert.equal((await api(page,'POST','/sales',{requestId:crypto.randomUUID(),lines:[{variantId,quantity:1,ratePaise:75000}],payments:[],customerId:oldCustomer,creditPaise:75000})).status,201);
         assert.equal((await api(page,'POST','/customers/'+oldCustomer+'/payments',{requestId:crypto.randomUUID(),amountPaise:25000,mode:'cash',reference:''})).status,201);
+        if(from>=24)assert.equal((await api(page,'POST','/customers/'+oldCustomer+'/opening',{requestId:crypto.randomUUID(),amountPaise:30000,asOf:'2025-10-01',note:'Old book'})).status,201);
       }
       if(from>=22){
         oldHold=crypto.randomUUID();
@@ -83,8 +84,13 @@ try {
   console.log(`PASS old program made a shop with database version ${from}`);
   const r = spawnSync(process.execPath, ['tests/e2e/desktop.mjs', ...(newExe?['--exe',newExe]:[]), '--data', dataRoot, '--expect', 'Upgrade survivor'], { cwd: root, stdio: 'inherit' });
   assert.equal(r.status, 0);
-  assert(fs.readdirSync(path.join(dataRoot, 'data/backups')).some((b) => b.includes('pre-migration') && b.endsWith('.sqlite')));
-  console.log('PASS the new program backed the old database up before changing it');
+  const upgraded = new Database(path.join(dataRoot, 'data', 'store.sqlite'), { readonly: true, fileMustExist: true });
+  const to = upgraded.prepare('SELECT max(version) FROM schema_migrations').pluck().get();
+  upgraded.close();
+  assert(to >= from);
+  // A release without a database change has nothing to back up first.
+  assert.equal(fs.readdirSync(path.join(dataRoot, 'data/backups')).some((b) => b.includes('pre-migration') && b.endsWith('.sqlite')), to > from);
+  console.log(to > from ? 'PASS the new program backed the old database up before changing it' : 'PASS database version ' + to + ' is unchanged, no migration was needed');
   if (variantId) {
     const db=new Database(path.join(dataRoot,'data','store.sqlite'),{readonly:true,fileMustExist:true});
     try {
@@ -102,7 +108,7 @@ try {
         console.log('PASS original paid receipt and technical print job survived upgrade and restore');
       }
       if(oldCustomer) {
-        assert.equal(db.prepare("SELECT sum(debit_paise-credit_paise) FROM journal_lines WHERE account='customer_receivable' AND customer_id=?").pluck().get(oldCustomer),50000);
+        assert.equal(db.prepare("SELECT sum(debit_paise-credit_paise) FROM journal_lines WHERE account='customer_receivable' AND customer_id=?").pluck().get(oldCustomer),from>=24?80000:50000);
         console.log('PASS customer credit and collection survived upgrade and restore');
       }
       if(oldHold) {

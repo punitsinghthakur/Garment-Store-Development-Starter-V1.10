@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { MAX_RECEIPT_TOTAL, type ConfirmSale, type SaleReceipt } from '@garment/contracts';
+import { MAX_RECEIPT_TOTAL, SALE_REFUSALS, discountShares, type ConfirmSale, type SaleReceipt } from '@garment/contracts';
 import { lots, readCount, valuation } from './physical-counts';
 import { linkSale, saleCustomer } from './customers';
 import { closeHeld } from './held-sales';
@@ -9,6 +9,7 @@ import type { Store } from './store';
 type Shop={name:string;gst_registered:number;fy_start_month:number;invoice_prefix:string};
 type Product={sku:string;name:string;size:string;color:string;hsn:string;mrpPaise:number;suggestedPaise:number;floor:number|null};
 type Line=SaleReceipt['lines'][number];
+const refuse=(reason:keyof typeof SALE_REFUSALS,sku:string)=>new ConflictException(SALE_REFUSALS[reason]+': '+sku);
 
 function invoiceNumber(store:Store,shop:string,profile:Shop,now:Date) {
   const year=now.getFullYear()-Number(now.getMonth()+1<profile.fy_start_month);
@@ -30,19 +31,15 @@ function price(store:Store,input:ConfirmSale) {
   if(amounts.some(n=>n<=0)||subtotal>MAX_RECEIPT_TOTAL||totalPaise<=0||
       input.payments.reduce((n,p)=>n+p.amountPaise,input.creditPaise??0)!==totalPaise)
     throw new BadRequestException('Check discounts and payment total');
-  // Cumulative proportional shares allocate every paise exactly once in cart order.
-  let cumulative=0,allocated=0;
+  const shares=discountShares(amounts,input.billDiscountPaise);
   const lines=input.lines.map((line,i)=>{
     const variant=lookup.get(line.variantId) as Product|undefined;
     if(!variant) throw new ConflictException('Active variant required');
     const {floor,...snapshot}=variant;
-    cumulative+=amounts[i];
-    const share=Number(BigInt(cumulative)*BigInt(input.billDiscountPaise)/BigInt(subtotal));
-    const billDiscountPaise=share-allocated;
-    allocated=share;
+    const billDiscountPaise=shares[i];
     const net=amounts[i]-billDiscountPaise;
-    if(line.ratePaise>variant.mrpPaise||net<=0||net<(floor??0)*line.quantity)
-      throw new ConflictException('Selling price outside policy');
+    if(line.ratePaise>variant.mrpPaise) throw refuse('mrp',variant.sku);
+    if(net<=0||net<(floor??0)*line.quantity) throw refuse('price',variant.sku);
     return {...line,...snapshot,billDiscountPaise,totalPaise:net};
   });
   return {lines,totalPaise};
@@ -51,11 +48,12 @@ function price(store:Store,input:ConfirmSale) {
 function consume(store:Store,shop:string,sale:string,position:number,line:Line,at:string,actor:string) {
   const db=store.db,id=line.variantId;
   const before=readCount(store,shop,id);
-  if(before.available<line.quantity||before.available!==before.batches||before.available!==before.movements)
+  if(before.available<line.quantity) throw refuse('stock',line.sku);
+  if(before.available!==before.batches||before.available!==before.movements)
     throw new ConflictException('Check available stock');
-  if(before.pending) throw new ConflictException('Supplier invoice pending');
+  if(before.pending) throw refuse('pending',line.sku);
   const cost=-valuation(store,shop,id,before.onsite,-line.quantity);
-  if(line.totalPaise<cost) throw new ConflictException('Selling price outside policy');
+  if(line.totalPaise<cost) throw refuse('price',line.sku);
   const lineId=randomUUID();
   db.prepare('INSERT INTO sale_lines VALUES(?,?,?,?,?,?,?)').run(lineId,sale,position,id,line.quantity,line.totalPaise,cost);
   let remaining=line.quantity;

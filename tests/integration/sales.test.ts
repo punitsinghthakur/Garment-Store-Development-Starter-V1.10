@@ -164,10 +164,15 @@ test('permissions, price policy and payment errors leave inventory unchanged',as
   expect((await staff.as('POST','/sales',bill())).status).toBe(403);
   expect((await sell({...bill(),payments:bill(2).payments})).status).toBe(400);
   expect((await sell({...bill(),invoiceNumber:'FORGED'})).status).toBe(400);
-  expect((await sell(bill(1,100001))).status).toBe(409);
-  expect((await sell(bill(1,49999))).status).toBe(409);
+  const why=async(body:unknown)=>{const r=await sell(body);expect(r.status).toBe(409);return r.body.message;};
+  const {sku}=(await b.desktop('GET','/variants?q=&page=0')).body.items.find((v:{id:string})=>v.id===first.id);
+  expect(await why(bill(1,100001))).toBe('Above MRP: '+sku);
+  // Below cost and below floor read the same, so a cashier learns neither.
+  expect(await why(bill(1,49999))).toBe('Below the allowed price: '+sku);
+  expect(await why(bill(11))).toBe('Not enough stock: '+sku);
   db.prepare('UPDATE variants SET floor_paise=70000 WHERE id=?').run(first.id);
-  expect((await sell({...bill(),billDiscountPaise:10001,payments:bill(1,69999).payments})).status).toBe(409);
+  expect(await why({...bill(),billDiscountPaise:10001,payments:bill(1,69999).payments})).toBe('Below the allowed price: '+sku);
+  expect((await cashier.as('GET','/variants?q=&page=0')).body.items.some((v:object)=>'floorPaise' in v)).toBe(false);
   db.exec('UPDATE stores SET gst_registered=1');
   expect((await sell(bill())).status).toBe(409);
   db.exec('UPDATE stores SET gst_registered=0');

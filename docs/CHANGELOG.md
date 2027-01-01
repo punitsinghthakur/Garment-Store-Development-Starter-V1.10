@@ -1,5 +1,10 @@
 # Documentation and application changelog
 
+## 2027-01-01 — v0.5.0-alpha.6 (branch build, unreleased)
+- Billing warns people who manage prices when discounts take an item below its lowest price, before the bill is reviewed.
+- A declined sale names the item and the reason. Lowest price and cost stay undisclosed to cashiers.
+- The upgrade test accepts releases without a database change.
+
 ## 2026-12-31 — v0.5.0-alpha.5 (branch build, unreleased)
 - F15 migration 24 adds an old balance per customer from the paper book. It is settled before bills and can be taken back with a reason until money is received against it.
 - F35 can start a purchase order draft from a past bill in the gallery, with dealer, sizes, pieces and rate filled in.

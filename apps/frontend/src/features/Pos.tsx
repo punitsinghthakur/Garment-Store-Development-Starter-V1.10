@@ -4,10 +4,11 @@ import {InvoiceHistory,InvoiceView} from './InvoiceHistory';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,Divider,Stack,TextField,Typography} from '@mui/material';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {useDeferredValue,useEffect,useRef,useState} from 'react';
-import {formatRupees as money,barcodeSchema,type ScanResult,PAGE_SIZE,parseRupees,rupeesInput,saleSchema,
+import {formatRupees as money,barcodeSchema,type ScanResult,PAGE_SIZE,parseRupees,rupeesInput,saleSchema,discountShares,SALE_REFUSALS,
   type ConfirmSale,type Customer,type CustomerDetails,type HeldBill,type SaleReceipt,type VariantListItem,type VariantPage} from '@garment/contracts';
 import {useT,type TextKey} from '../i18n';
 import {ApiError,platform} from '../platform';
+import {useSession} from '../session';
 import {ErrorBanner,Loading,PageHeader,Section} from '../ui';
 
 type Item=Pick<VariantListItem,'id'|'product'|'sku'|'size'|'color'|'pricePaise'|'mrpPaise'|'stock'>;
@@ -36,6 +37,14 @@ function writeCart(user:string,cart:Saved){
 const decimal={htmlInput:{inputMode:'decimal' as const,maxLength:14}};
 const amount=(value:string)=>value.trim()?parseRupees(value)??-1:0;
 const refused=(e:Error|null)=>e instanceof ApiError&&[400,403,404,409].includes(e.status);
+const reasons={mrp:'posAboveMrp',price:'posBelowPrice',stock:'posShort',pending:'posPending'} as const;
+const others:Record<string,TextKey>={'Held bill changed':'heldChanged','Credit limit exceeded':'posCreditOver','This customer is archived':'posCustomerGone'};
+/** Names the reason and the item when the server declined a sale. */
+function whyDeclined(e:Error|null,t:(key:TextKey)=>string){
+  const message=e?.message??'';
+  for(const [key,text] of Object.entries(SALE_REFUSALS))if(message.startsWith(text+': '))return message.slice(text.length+2)+' · '+t(reasons[key as keyof typeof reasons]);
+  return t(others[message]??'posBlocked');
+}
 const desc=(v:Item)=>[v.sku,v.size,v.color].filter(Boolean).join(' · ');
 const search=(q:string,page:number)=>platform.request('GET','/variants?'+new URLSearchParams({q,page:String(page)})) as Promise<VariantPage>;
 
@@ -63,6 +72,11 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
   const [notice,setNotice]=useState<TextKey|null>(null);
   const [scanning,setScanning]=useState(0);
   const list=useQuery({queryKey:['pos',q,page],enabled:active&&online&&gst===false,queryFn:()=>search(q,page),retry:false});
+  // Only people who manage prices may see the lowest price; for them the bill warns before it is sent.
+  const {permissions}=useSession(),seesFloor=permissions.includes('price.manage')||permissions.includes('catalog.manage');
+  const skus=[...new Set(rows.map(r=>r.item.sku))].sort();
+  const floors=useQuery({queryKey:['pos','floors',skus],enabled:active&&online&&seesFloor&&skus.length>0,placeholderData:old=>old,
+    queryFn:async()=>new Map((await Promise.all(skus.map(sku=>search(sku,0)))).flatMap(p=>p.items.map(v=>[v.id,v.floorPaise??0] as const)))});
   const save=useMutation({
     networkMode:'always',retry:false,
     mutationFn:(body:ConfirmSale)=>platform.request('POST','/sales',body) as Promise<SaleReceipt>,
@@ -139,9 +153,14 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
   const short=(v:Item)=>lines.reduce((n,l)=>n+(l.variantId===v.id?l.quantity:0),0)>stock(v);
   const invalid=lines.some((l,i)=>!l.quantity||l.quantity>1000||l.ratePaise<=0||l.ratePaise>rows[i].item.mrpPaise||
     l.discountPaise<0||l.quantity*l.ratePaise<=l.discountPaise)||billDiscountPaise<0||total<=0;
+  const shares=invalid?[]:discountShares(lines.map(l=>l.quantity*l.ratePaise-l.discountPaise),billDiscountPaise);
+  const low=invalid||!seesFloor?[]:lines.flatMap((l,i)=>{
+    const net=l.quantity*l.ratePaise-l.discountPaise-shares[i],least=(floors.data?.get(l.variantId)??0)*l.quantity;
+    return net<least?[{key:rows[i].key,sku:rows[i].item.sku,net,least}]:[];
+  });
   const draft:ConfirmSale={requestId,lines,billDiscountPaise,payments,
     ...(customer&&{customerId:customer.id}),...(creditPaise>0&&{creditPaise,...(dueDate&&{dueDate})}),...(held&&{held:{id:held.id,version:held.version}})};
-  const ready=online&&!scanning&&!invalid&&!rows.some(r=>short(r.item))&&due===0&&creditPaise>=0&&!overLimit&&(!buyer||buyer.active)&&
+  const ready=online&&!scanning&&!invalid&&!rows.some(r=>short(r.item))&&!low.length&&due===0&&creditPaise>=0&&!overLimit&&(!buyer||buyer.active)&&
     saleSchema.safeParse(draft).success;
   const declined=refused(save.error);
   const locked=save.isPending||!!sent;
@@ -233,6 +252,7 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
               <Button disabled={invalid||rest<=0} onClick={()=>setCredit(rupeesInput(rest))}>{t('posCreditRest')}</Button>
             </Box>}
             {overLimit&&<Alert severity="warning">{t('posCreditOver')}</Alert>}
+            {low.map(l=><Alert key={l.key} severity="warning" data-testid="below-floor">{l.sku} · {t('posFloor')} {money(l.least)} · {t('posAfterDiscount')} {money(l.net)}. {t('posFloorFix')} {money(l.least-l.net)}</Alert>)}
             {!invalid&&<Typography aria-live="polite" color={due<0?'error':'text.secondary'}>{t(due<0?'posOver':'posDue')} · {money(Math.abs(due))}</Typography>}
             <Button variant="contained" disabled={!ready} onClick={()=>setReview(draft)}>{t('posReview')}</Button>
           </Stack>
@@ -261,7 +281,7 @@ export function Pos({active,online,gst,userId}:{active:boolean;online:boolean;gs
         <Typography variant="h2">{t('posTotal')} · {money(total)}</Typography>
         {payments.map(p=><Typography key={p.mode}>{t(labels[p.mode])} {rupeesInput(p.amountPaise)}</Typography>)}
         {creditPaise>0&&<Typography sx={{fontWeight:700}}>{t('credit')} {money(creditPaise)}{dueDate&&' · '+t('dueDate')+' '+new Date(dueDate).toLocaleDateString('en-IN')}</Typography>}
-        {(declined||(sent&&!save.isPending))&&<Alert severity="error">{t(!declined?'posUnknown':save.error?.message==='Held bill changed'?'heldChanged':save.error?.message==='Credit limit exceeded'?'posCreditOver':save.error?.message==='This customer is archived'?'posCustomerGone':'posBlocked')}</Alert>}
+        {(declined||(sent&&!save.isPending))&&<Alert severity="error">{declined?whyDeclined(save.error,t):t('posUnknown')}</Alert>}
         {!online&&<Alert severity="warning">{t('offline')}</Alert>}
       </Stack></DialogContent>
       <DialogActions>
